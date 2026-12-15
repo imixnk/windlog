@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>WindLog Marine</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
     body {
@@ -15,23 +17,81 @@
     }
     .key-btn { user-select: none; touch-action: manipulation; transition: transform 0.06s ease; }
     .key-btn:active { transform: scale(0.95); }
-    .map-canvas { touch-action: none; user-select: none; }
-    @keyframes pulseRing {
-      0% { transform: scale(0.94); opacity: 0.95; }
-      70% { transform: scale(1.18); opacity: 0.25; }
-      100% { transform: scale(0.94); opacity: 0.95; }
+    #mapContainer {
+      position: relative;
+      width: 100%;
+      height: 360px;
+      border-radius: 0.75rem;
+      overflow: hidden;
+      border: 2px solid #1E293B;
+      background: #D7ECFA;
     }
-    .pulse-ring { animation: pulseRing 2s infinite ease-in-out; transform-box: fill-box; transform-origin: center; }
+    #mapContainer.is-fullscreen {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      width: 100vw;
+      height: 100dvh;
+      border-radius: 0;
+      border: none;
+    }
+    #marineMap { width: 100%; height: 100%; }
+    .maplibregl-ctrl-attrib { font-size: 9px !important; opacity: 0.8; }
+    .boat-pin {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      cursor: pointer;
+      user-select: none;
+    }
+    .boat-pin-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      border: 2.5px solid #0A1628;
+      box-shadow: 0 0 0 2px #FFFFFF, 0 2px 6px rgba(0,0,0,0.45);
+    }
+    .boat-pin-self {
+      box-shadow: 0 0 0 2.5px #FFFFFF, 0 0 0 5px rgba(250, 204, 21, 0.9), 0 2px 8px rgba(0,0,0,0.5);
+    }
+    .boat-pin-label {
+      margin-top: 2px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(10, 22, 40, 0.88);
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 900;
+      white-space: nowrap;
+      border: 1px solid rgba(255,255,255,0.6);
+    }
+    .mark-pin {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      cursor: pointer;
+      user-select: none;
+    }
+    .mark-pin-label {
+      margin-top: 1px;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.92);
+      color: #0A1628;
+      font-size: 10px;
+      font-weight: 900;
+      white-space: nowrap;
+      border: 1px solid #0A1628;
+    }
   </style>
 </head>
 <body class="min-h-screen pb-10">
 
-  <!-- URL未設定時の警告バー -->
   <div id="urlWarning" class="hidden bg-rose-600 text-white text-xs font-bold text-center py-2 px-3">
-    index.html 内の GAS_URL に、Apps Script の /exec URL を貼り付けてください
+    index.html 内の GAS_URL に Apps Script の /exec URL を貼り付けてください
   </div>
 
-  <!-- ヘッダー（自艇タブはここに収納） -->
+  <!-- ヘッダー（自艇選択はここに収納） -->
   <header class="sticky top-0 z-30 bg-[#0A1628] text-white shadow-md">
     <div class="max-w-lg mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
       <button id="btnOpenBoatModal" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 transition border border-white/25">
@@ -52,41 +112,32 @@
       </div>
     </div>
     <div class="max-w-lg mx-auto px-3 pb-1.5 flex items-center justify-between text-[11px] text-slate-300">
-      <span id="syncStatusText">スプレッドシート接続中...</span>
-      <span id="onlineBoatsText" class="font-bold text-sky-300"></span>
+      <span id="syncStatusText">接続中...</span>
+      <span id="gpsStatusBadge" class="font-mono font-bold text-emerald-300">GPS待機中</span>
     </div>
   </header>
 
   <main class="max-w-lg mx-auto px-3 pt-3 space-y-4">
 
-    <!-- 1. 最上部：風向入力パネル -->
-    <section class="bg-white rounded-2xl shadow-md border-2 border-slate-300 p-3">
-      <div class="grid grid-cols-2 gap-2 mb-2.5">
-        <button id="modeSingle" class="py-2 rounded-xl font-black text-sm border-2 transition">ピンポイント</button>
-        <button id="modeRange" class="py-2 rounded-xl font-black text-sm border-2 transition">振れ幅（〜）</button>
+    <!-- 閲覧専用バナー -->
+    <div id="viewerBanner" class="hidden bg-slate-800 text-white rounded-2xl p-3 flex items-center justify-between shadow">
+      <div>
+        <div class="font-black text-sm">閲覧専用モード</div>
+        <div class="text-[11px] text-slate-300">GPS送信・風向記録はOFFです（他艇の最新データを受信中）</div>
+      </div>
+      <button onclick="openBoatModal()" class="px-3 py-1.5 rounded-lg bg-sky-500 font-bold text-xs shrink-0">艇を選択</button>
+    </div>
+
+    <!-- 1. 最上部：風向入力パネル（コンパス初期表示 ／ 数字テンキー切替） -->
+    <section id="inputSection" class="bg-white rounded-2xl shadow-md border-2 border-slate-300 p-3">
+      <!-- 入力モード切替タブ -->
+      <div class="grid grid-cols-2 gap-2 mb-3">
+        <button id="tabCompass" class="py-2 rounded-xl font-black text-sm border-2 transition">🧭 コンパス記録</button>
+        <button id="tabKeypad" class="py-2 rounded-xl font-black text-sm border-2 transition">🔢 数字入力</button>
       </div>
 
-      <div id="displaySingleWrap" class="mb-2.5">
-        <div class="flex items-center justify-between bg-slate-900 text-white rounded-xl px-4 py-2.5 border-2 border-slate-700">
-          <span class="text-xs font-bold text-slate-300">風向 (0-360°)</span>
-          <div class="font-mono font-black text-4xl tracking-wider">
-            <span id="valSingle">---</span><span class="text-2xl text-sky-400">°</span>
-          </div>
-        </div>
-      </div>
-
-      <div id="displayRangeWrap" class="hidden grid grid-cols-2 gap-2 mb-2.5">
-        <button id="boxStart" class="text-left rounded-xl px-3 py-2 border-2 transition">
-          <div class="text-[11px] font-bold opacity-80">開始 (°)</div>
-          <div class="font-mono font-black text-3xl"><span id="valStart">---</span>°</div>
-        </button>
-        <button id="boxEnd" class="text-left rounded-xl px-3 py-2 border-2 transition">
-          <div class="text-[11px] font-bold opacity-80">終了 (°)</div>
-          <div class="font-mono font-black text-3xl"><span id="valEnd">---</span>°</div>
-        </button>
-      </div>
-
-      <div class="mb-2.5">
+      <!-- 共通：活動メモ（任意） -->
+      <div class="mb-3">
         <div class="flex gap-1.5 overflow-x-auto pb-1.5">
           <button class="memo-chip shrink-0 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 border border-slate-300" data-memo="スタート練習①">スタート練習①</button>
           <button class="memo-chip shrink-0 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 border border-slate-300" data-memo="スタート練習②">スタート練習②</button>
@@ -95,39 +146,88 @@
           <button class="memo-chip shrink-0 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 border border-slate-300" data-memo="上マーク">上マーク</button>
         </div>
         <div class="flex gap-1.5">
-          <input id="memoInput" type="text" placeholder="活動メモ（任意）例: スタート練習③" class="flex-1 px-3 py-2 rounded-xl border-2 border-slate-300 text-sm font-bold focus:outline-none focus:border-blue-600">
+          <input id="memoInput" type="text" placeholder="活動メモ（任意）例: スタート練習③" class="flex-1 px-3 py-1.5 rounded-xl border-2 border-slate-300 text-sm font-bold focus:outline-none focus:border-blue-600">
           <button id="btnClearMemo" class="px-2.5 rounded-xl bg-slate-200 text-slate-700 font-bold text-xs">消去</button>
         </div>
       </div>
 
-      <div class="grid grid-cols-3 gap-2 mb-2.5">
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="1">1</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="2">2</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="3">3</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="4">4</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="5">5</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="6">6</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="7">7</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="8">8</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="9">9</button>
-        <button id="keyClear" class="key-btn py-3.5 rounded-xl bg-rose-100 border-2 border-rose-300 font-black text-lg text-rose-800 shadow-sm">クリア</button>
-        <button class="key-btn py-3.5 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="0">0</button>
-        <button id="keyBack" class="key-btn py-3.5 rounded-xl bg-amber-100 border-2 border-amber-300 font-black text-2xl text-amber-900 shadow-sm">⌫</button>
+      <!-- A. 電子コンパス入力エリア（初期表示） -->
+      <div id="compassInputPanel" class="flex flex-col items-center">
+        <div class="text-xs font-bold text-slate-600 mb-1">スマホ上部を風上に向けて中央のボタンをタップ</div>
+        <div class="relative w-[256px] h-[256px] flex items-center justify-center my-1">
+          <!-- 固定の風上照準マーク（真上） -->
+          <div class="absolute -top-1 left-1/2 -translate-x-1/2 z-10 w-0 h-0 border-l-[10px] border-r-[10px] border-t-[15px] border-l-transparent border-r-transparent border-t-rose-600 drop-shadow"></div>
+          <!-- 回転するコンパス盤面 -->
+          <svg id="liveCompassDial" viewBox="0 0 260 260" class="w-full h-full transition-transform duration-75 ease-out"></svg>
+          <!-- 中央のダイレクト記録ボタン -->
+          <button id="btnCompassRecord" class="key-btn absolute z-10 w-[132px] h-[132px] rounded-full shadow-xl border-4 border-white flex flex-col items-center justify-center">
+            <span class="text-[11px] font-black opacity-85">タップで記録</span>
+            <span id="liveHeadingText" class="font-mono font-black text-4xl leading-none my-0.5">---°</span>
+            <span id="liveCardinalText" class="text-xs font-black opacity-90">待機中</span>
+          </button>
+        </div>
+        <div class="w-full flex items-center justify-between gap-2 mt-1">
+          <span id="compassSensorMsg" class="text-[11px] font-bold text-slate-600">センサー準備中...</span>
+          <button id="btnEnableCompass" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold text-xs shrink-0">コンパス起動</button>
+        </div>
       </div>
 
-      <button id="btnRecord" class="key-btn w-full py-3.5 rounded-xl font-black text-xl shadow-md border-2 border-black/20">
-        この風向を記録する
-      </button>
+      <!-- B. 数字テンキー入力エリア -->
+      <div id="keypadInputPanel" class="hidden">
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <button id="modeSingle" class="py-1.5 rounded-xl font-black text-xs border-2 transition">ピンポイント</button>
+          <button id="modeRange" class="py-1.5 rounded-xl font-black text-xs border-2 transition">振れ幅（〜）</button>
+        </div>
+
+        <div id="displaySingleWrap" class="mb-2.5">
+          <div class="flex items-center justify-between bg-slate-900 text-white rounded-xl px-4 py-2 border-2 border-slate-700">
+            <span class="text-xs font-bold text-slate-300">風向 (0-360°)</span>
+            <div class="font-mono font-black text-4xl tracking-wider">
+              <span id="valSingle">---</span><span class="text-2xl text-sky-400">°</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="displayRangeWrap" class="hidden grid grid-cols-2 gap-2 mb-2.5">
+          <button id="boxStart" class="text-left rounded-xl px-3 py-2 border-2 transition">
+            <div class="text-[11px] font-bold opacity-80">開始 (°)</div>
+            <div class="font-mono font-black text-3xl"><span id="valStart">---</span>°</div>
+          </button>
+          <button id="boxEnd" class="text-left rounded-xl px-3 py-2 border-2 transition">
+            <div class="text-[11px] font-bold opacity-80">終了 (°)</div>
+            <div class="font-mono font-black text-3xl"><span id="valEnd">---</span>°</div>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 mb-2.5">
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="1">1</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="2">2</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="3">3</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="4">4</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="5">5</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="6">6</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="7">7</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="8">8</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="9">9</button>
+          <button id="keyClear" class="key-btn py-3 rounded-xl bg-rose-100 border-2 border-rose-300 font-black text-base text-rose-800 shadow-sm">クリア</button>
+          <button class="key-btn py-3 rounded-xl bg-slate-100 border-2 border-slate-300 font-mono font-black text-3xl text-slate-900 shadow-sm" data-num="0">0</button>
+          <button id="keyBack" class="key-btn py-3 rounded-xl bg-amber-100 border-2 border-amber-300 font-black text-2xl text-amber-900 shadow-sm">⌫</button>
+        </div>
+
+        <button id="btnRecordKeypad" class="key-btn w-full py-3.5 rounded-xl font-black text-xl shadow-md border-2 border-black/20">
+          この風向を記録する
+        </button>
+      </div>
     </section>
 
     <!-- 2. 自艇の風向（最大サイズ・直近1時間・±90°表示） -->
-    <section class="bg-white rounded-2xl shadow-md border-2 border-slate-300 p-4">
+    <section id="myWindSection" class="bg-white rounded-2xl shadow-md border-2 border-slate-300 p-4">
       <div class="flex items-center justify-between mb-2">
         <div class="flex items-center gap-2">
           <span id="myBoatDot" class="w-4 h-4 rounded-full border border-black/40"></span>
           <h2 class="font-black text-lg">自艇の風向：<span id="myBoatTitle">わかたか</span></h2>
         </div>
-        <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">直近1時間</span>
+        <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">直近1時間のみ</span>
       </div>
 
       <div class="mb-2 flex items-baseline justify-between bg-slate-100 rounded-xl px-3.5 py-2 border border-slate-300">
@@ -141,68 +241,126 @@
         </div>
       </div>
 
-      <div class="w-full max-w-[340px] mx-auto">
+      <div class="w-full max-w-[330px] mx-auto">
         <svg id="myCompassSvg" viewBox="0 0 320 320" class="w-full h-auto block"></svg>
       </div>
 
       <div id="myRecentList" class="mt-3 space-y-1.5 max-h-44 overflow-y-auto"></div>
     </section>
 
-    <!-- 3. 他艇の共有情報（直近1時間の記録がある時だけ表示） -->
+    <!-- 3. 他艇（閲覧専用時は全艇）の共有風向（直近1時間） -->
     <section id="otherBoatsSection" class="hidden bg-white rounded-2xl shadow-md border-2 border-slate-300 p-4">
       <div class="flex items-center justify-between mb-3">
-        <h2 class="font-black text-base text-slate-900">他艇の共有風向（直近1時間）</h2>
+        <h2 id="otherSectionTitle" class="font-black text-base text-slate-900">他艇の共有風向（直近1時間）</h2>
         <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">30秒自動同期</span>
       </div>
       <div id="otherBoatsGrid" class="grid grid-cols-2 gap-3"></div>
     </section>
 
-    <!-- 4. 海上ポジションマップ（全艇の位置＆直近1時間風向・自艇のみ移動可） -->
-    <section class="bg-white rounded-2xl shadow-md border-2 border-slate-300 p-4">
+    <!-- 4. 海上マップ（国土地理院 白地図・小戸〜能古島・拡大縮小/移動/回転/フルスクリーン・マーク設置） -->
+    <section class="bg-white rounded-2xl shadow-md border-2 border-slate-300 p-3.5">
       <div class="flex items-center justify-between mb-2 gap-2">
         <div>
-          <h2 class="font-black text-base text-slate-900">海上ポジションマップ</h2>
-          <p class="text-[11px] font-bold text-slate-600">自艇のみ移動可・他艇の位置＆風向も共有表示</p>
-        </div>
-        <div class="flex gap-1.5">
-          <button id="btnGpsUpdate" class="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs shadow">
-            GPS更新
-          </button>
-          <button id="btnSetOrigin" class="px-2 py-1.5 rounded-xl bg-slate-200 text-slate-800 font-bold text-[11px]">
-            基準リセット
-          </button>
+          <h2 class="font-black text-base text-slate-900">海上マップ（小戸・能古島）</h2>
+          <p class="text-[11px] font-bold text-slate-600">2本指で拡大縮小・回転／現在地タップでマーク設置</p>
         </div>
       </div>
 
-      <div class="relative rounded-xl overflow-hidden border-2 border-slate-800 bg-[#083D6E]">
-        <svg id="marineMapSvg" viewBox="0 0 360 320" class="map-canvas w-full h-auto block"></svg>
+      <div id="mapContainer">
+        <div id="marineMap"></div>
+
+        <!-- 右上ボタン群：フルスクリーン・北リセット・現在地 -->
+        <div class="absolute top-2.5 right-2.5 z-10 flex flex-col gap-1.5">
+          <button id="btnToggleFullscreen" class="px-2.5 py-2 rounded-xl bg-slate-900/90 text-white font-black text-xs shadow-lg border border-white/30 active:scale-95">
+            ⛶ 全画面
+          </button>
+          <button id="btnResetNorth" class="px-2.5 py-2 rounded-xl bg-white/95 text-slate-900 font-black text-xs shadow-lg border border-slate-400 active:scale-95">
+            🧭 北を上
+          </button>
+          <button id="btnCenterMe" class="px-2.5 py-2 rounded-xl bg-blue-600 text-white font-black text-xs shadow-lg border border-white/40 active:scale-95">
+            ◎ 現在地
+          </button>
+        </div>
+
+        <!-- 左下：現在地にマーク設置ショートカット（閲覧専用時は非表示） -->
+        <div id="mapMarkBtnWrap" class="absolute bottom-7 left-2.5 z-10">
+          <button id="btnPlaceMarkHere" class="px-3 py-2 rounded-xl bg-rose-600 text-white font-black text-xs shadow-lg border-2 border-white active:scale-95">
+            ＋ 現在地にマーク設置
+          </button>
+        </div>
       </div>
 
       <div class="mt-2 flex flex-wrap items-center justify-between text-[11px] font-bold text-slate-600 gap-1">
-        <span>矢印：風向（上が北0° / 長い矢印＝最新）</span>
-        <span id="gpsCoordText" class="font-mono text-slate-500">位置: ドラッグ/GPSで移動</span>
+        <span>矢印：計測地点ごとの風向（直近1時間）</span>
+        <span id="gpsCoordText" class="font-mono text-slate-500">GPS: 取得待ち</span>
       </div>
     </section>
 
   </main>
 
-  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm shadow-xl border border-white/20 max-w-[90vw] text-center"></div>
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm shadow-xl border border-white/20 max-w-[90vw] text-center"></div>
 
-  <!-- 自艇選択モーダル（他端末使用中ロック対応） -->
-  <div id="boatModal" class="fixed inset-0 z-40 hidden bg-black/60 flex items-center justify-center p-4">
+  <!-- 自艇選択モーダル（ロックなし・閲覧専用あり） -->
+  <div id="boatModal" class="fixed inset-0 z-[60] hidden bg-black/60 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl w-full max-w-sm p-5 shadow-2xl">
-      <h3 class="font-black text-lg mb-1">自分の乗っている艇を選択</h3>
-      <p class="text-xs text-slate-500 font-bold mb-3">他端末が操作中の艇はロックされます（3分無操作で自動解除）</p>
+      <h3 class="font-black text-lg mb-1">艇／モードを選択</h3>
+      <p class="text-xs text-slate-500 font-bold mb-3">同じ艇を複数人で操作可能。陸から見る場合は「閲覧専用」を選択してください。</p>
       <div class="space-y-2.5" id="boatOptionList"></div>
       <button id="btnCloseBoatModal" class="mt-4 w-full py-2.5 rounded-xl bg-slate-200 font-bold text-slate-800">閉じる</button>
     </div>
   </div>
 
+  <!-- マーク設置モーダル -->
+  <div id="placeMarkModal" class="fixed inset-0 z-[60] hidden bg-black/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4">
+      <div>
+        <h3 class="font-black text-lg">現在地にマークを設置</h3>
+        <p id="placeMarkCoords" class="text-[11px] font-mono text-slate-500"></p>
+      </div>
+      <div>
+        <div class="text-xs font-black text-slate-700 mb-1.5">マークの種類</div>
+        <div class="grid grid-cols-3 gap-2" id="markKindGroup">
+          <button class="mk-kind-btn py-2.5 rounded-xl border-2 font-black text-sm" data-kind="ピンク">💗 ピンク</button>
+          <button class="mk-kind-btn py-2.5 rounded-xl border-2 font-black text-sm" data-kind="赤">🔴 赤</button>
+          <button class="mk-kind-btn py-2.5 rounded-xl border-2 font-black text-sm" data-kind="梵天">🚩 梵天</button>
+        </div>
+      </div>
+      <div>
+        <div class="text-xs font-black text-slate-700 mb-1.5">マークの役割</div>
+        <div class="grid grid-cols-2 gap-2" id="markRoleGroup">
+          <button class="mk-role-btn py-2 rounded-xl border-2 font-black text-sm" data-role="上マーク">上マーク</button>
+          <button class="mk-role-btn py-2 rounded-xl border-2 font-black text-sm" data-role="下マーク">下マーク</button>
+          <button class="mk-role-btn py-2 rounded-xl border-2 font-black text-sm" data-role="アウター">アウター</button>
+          <button class="mk-role-btn py-2 rounded-xl border-2 font-black text-sm" data-role="サイド">サイド</button>
+          <button class="mk-role-btn py-2 rounded-xl border-2 font-black text-sm col-span-2" data-role="オフセット">オフセット</button>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button id="btnCancelPlaceMark" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-bold text-slate-800">キャンセル</button>
+        <button id="btnConfirmPlaceMark" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white font-black shadow">設置する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- マーク詳細・消去モーダル -->
+  <div id="markDetailModal" class="fixed inset-0 z-[60] hidden bg-black/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-xs p-5 shadow-2xl space-y-3 text-center">
+      <div id="markDetailBadge" class="inline-block px-3 py-1 rounded-full text-xs font-black"></div>
+      <h3 id="markDetailTitle" class="font-black text-xl"></h3>
+      <p id="markDetailMeta" class="text-xs font-mono text-slate-500"></p>
+      <div class="flex gap-2 pt-2">
+        <button id="btnCloseMarkDetail" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-bold text-slate-800">閉じる</button>
+        <button id="btnDeleteMarkConfirm" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white font-black">消去</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 日付別シート履歴モーダル -->
-  <div id="historyModal" class="fixed inset-0 z-40 hidden bg-black/60 flex items-center justify-center p-3">
+  <div id="historyModal" class="fixed inset-0 z-[60] hidden bg-black/60 flex items-center justify-center p-3">
     <div class="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4 shadow-2xl space-y-3">
       <div class="flex items-center justify-between border-b pb-2">
-        <h3 class="font-black text-lg">日付別シート履歴</h3>
+        <h3 class="font-black text-lg">日付別シート履歴（全時間）</h3>
         <button id="btnCloseHistory" class="px-3 py-1 rounded-lg bg-slate-200 font-bold text-sm">閉じる</button>
       </div>
       <div class="flex items-center justify-between gap-2">
@@ -216,9 +374,7 @@
       <div class="border border-slate-300 rounded-xl overflow-hidden max-h-72 overflow-y-auto">
         <table class="w-full text-xs text-left">
           <thead class="bg-slate-800 text-white sticky top-0">
-            <tr>
-              <th class="p-2">時刻</th><th class="p-2">艇</th><th class="p-2">風向</th><th class="p-2">活動メモ</th>
-            </tr>
+            <tr><th class="p-2">時刻</th><th class="p-2">艇</th><th class="p-2">風向</th><th class="p-2">活動メモ</th></tr>
           </thead>
           <tbody id="sheetTableBody" class="divide-y divide-slate-200"></tbody>
         </table>
@@ -233,11 +389,16 @@
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbxSyfULZpbcwnYbulO3c1XRNfCdeerpF9slJsQcuNqH3FWwRInYRejTA2TKW5XBf2ofhg/exec';
 
     const BOATS = {
-      'わかたか': { color: '#0057FF', compassStroke: '#0040CC', btnText: '#FFFFFF' },
-      'とらたか': { color: '#FACC15', compassStroke: '#B45309', btnText: '#0A1628' },
-      'KID':      { color: '#00A844', compassStroke: '#047857', btnText: '#FFFFFF' }
+      'わかたか': { color: '#0057FF', stroke: '#003EC4', btnText: '#FFFFFF', isViewer: false },
+      'とらたか': { color: '#FACC15', stroke: '#B45309', btnText: '#0A1628', isViewer: false },
+      'KID':      { color: '#00A844', stroke: '#047857', btnText: '#FFFFFF', isViewer: false },
+      '閲覧専用': { color: '#64748B', stroke: '#334155', btnText: '#FFFFFF', isViewer: true }
     };
+    const ACTIVE_BOATS = ['わかたか', 'とらたか', 'KID'];
     const ONE_HOUR_MS = 60 * 60 * 1000;
+    // 小戸ヨットハーバー〜能古島周辺（初期表示）
+    const ODO_CENTER = [130.3105, 33.6065];
+    const ODO_ZOOM = 12.6;
 
     function getTodayStr() {
       const d = new Date();
@@ -251,62 +412,17 @@
       const d = new Date(ts);
       return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
     }
-    function getOrCreateDeviceId() {
-      let id = localStorage.getItem('wl_deviceId');
-      if (!id) {
-        id = 'dev_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
-        localStorage.setItem('wl_deviceId', id);
-      }
-      return id;
-    }
-
-    const state = {
-      deviceId: getOrCreateDeviceId(),
-      myBoat: localStorage.getItem('wl_myBoat') || 'わかたか',
-      records: JSON.parse(localStorage.getItem('wl_records') || '[]'),
-      positions: JSON.parse(localStorage.getItem('wl_positions') || JSON.stringify({
-        'わかたか': { x: 35, y: 66, lat: null, lng: null },
-        'とらたか': { x: 68, y: 36, lat: null, lng: null },
-        'KID':      { x: 28, y: 32, lat: null, lng: null }
-      })),
-      boatLocks: {},
-      gpsOrigin: JSON.parse(localStorage.getItem('wl_gpsOrigin') || 'null'),
-      availableSheets: [],
-      historyRows: [],
-      inputMode: 'single',
-      activeField: 'single',
-      valSingle: '',
-      valStart: '',
-      valEnd: '',
-      isSyncing: false,
-      autoSyncSec: 30,
-      selectedDate: getTodayStr()
-    };
-    if (!BOATS[state.myBoat]) state.myBoat = 'わかたか';
-
     function isGasConfigured() {
       return GAS_URL && GAS_URL.startsWith('https://script.google.com/macros/s/');
     }
-    function saveLocal() {
-      localStorage.setItem('wl_myBoat', state.myBoat);
-      localStorage.setItem('wl_records', JSON.stringify(state.records));
-      localStorage.setItem('wl_positions', JSON.stringify(state.positions));
-      localStorage.setItem('wl_gpsOrigin', JSON.stringify(state.gpsOrigin));
-    }
-
-    let toastTimer = null;
-    function showToast(msg) {
-      const el = document.getElementById('toast');
-      el.textContent = msg;
-      el.classList.remove('hidden');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
-    }
-
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, s => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[s]));
     }
     function normDeg(d) { let n = Number(d) % 360; return n < 0 ? n + 360 : n; }
+    function degToCardinal(deg) {
+      const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+      return dirs[Math.round(normDeg(deg) / 22.5) % 16];
+    }
     function getArcInfo(startDeg, endDeg) {
       const s = normDeg(startDeg);
       if (endDeg === null || endDeg === undefined || endDeg === '') return { isRange: false, start: s, end: s, span: 0, center: s };
@@ -325,6 +441,77 @@
       return (rec.dirEnd !== null && rec.dirEnd !== undefined && rec.dirEnd !== '' && rec.dirEnd !== rec.dirStart)
         ? `${rec.dirStart}°〜${rec.dirEnd}°` : `${rec.dirStart}°`;
     }
+
+    // ========= 日付切替リセット付きローカル状態 =========
+    const savedDate = localStorage.getItem('wl2_date');
+    const todayInit = getTodayStr();
+    if (savedDate !== todayInit) {
+      localStorage.setItem('wl2_date', todayInit);
+      localStorage.removeItem('wl2_records');
+      localStorage.removeItem('wl2_positions');
+      localStorage.removeItem('wl2_marks');
+    }
+
+    const state = {
+      currentDate: todayInit,
+      myBoat: localStorage.getItem('wl2_myBoat') || 'わかたか',
+      records: JSON.parse(localStorage.getItem('wl2_records') || '[]'),
+      positions: JSON.parse(localStorage.getItem('wl2_positions') || '{}'),
+      marks: JSON.parse(localStorage.getItem('wl2_marks') || '[]'),
+      myGps: null, // { lat, lng, updatedAt }
+      availableSheets: [],
+      historyRows: [],
+      inputTab: 'compass', // 'compass' | 'keypad'
+      inputMode: 'single',
+      activeField: 'single',
+      valSingle: '',
+      valStart: '',
+      valEnd: '',
+      liveHeading: null,
+      compassActive: false,
+      isSyncing: false,
+      autoSyncSec: 30,
+      selectedDate: todayInit,
+      pendingMarkKind: 'ピンク',
+      pendingMarkRole: '上マーク',
+      selectedMarkId: null
+    };
+    if (!BOATS[state.myBoat]) state.myBoat = 'わかたか';
+
+    function saveLocal() {
+      localStorage.setItem('wl2_date', state.currentDate);
+      localStorage.setItem('wl2_myBoat', state.myBoat);
+      localStorage.setItem('wl2_records', JSON.stringify(state.records));
+      localStorage.setItem('wl2_positions', JSON.stringify(state.positions));
+      localStorage.setItem('wl2_marks', JSON.stringify(state.marks));
+    }
+
+    function checkDateRollover() {
+      const nowDate = getTodayStr();
+      if (nowDate !== state.currentDate) {
+        state.currentDate = nowDate;
+        state.selectedDate = nowDate;
+        state.records = [];
+        state.positions = {};
+        state.marks = [];
+        saveLocal();
+        renderAll();
+        updateMapData();
+        showToast(`日付が変わりました（${nowDate}）`);
+        syncWithSheet(false);
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    // 直近1時間以内の記録のみ抽出（1時間超過は表示しない）
     function getRecentRecords(boatName) {
       const cutoff = Date.now() - ONE_HOUR_MS;
       return state.records
@@ -332,14 +519,116 @@
         .sort((a, b) => a.timestamp - b.timestamp);
     }
 
-    // ========= コンパスSVG描画 =========
+    // ========= 電子コンパス盤面描画 ＆ センサー制御 =========
+    function buildLiveCompassDial() {
+      const svg = document.getElementById('liveCompassDial');
+      const cx = 130, cy = 130, r = 114;
+      let html = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#F8FAFC" stroke="#0F172A" stroke-width="3.5" />`;
+      for (let d = 0; d < 360; d += 10) {
+        const isMaj = d % 90 === 0, isMid = d % 30 === 0;
+        const len = isMaj ? 12 : (isMid ? 8 : 4);
+        const p1 = polarToXY(cx, cy, r, d), p2 = polarToXY(cx, cy, r - len, d);
+        html += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${isMaj ? '#0F172A' : '#64748B'}" stroke-width="${isMaj ? 2.4 : 1.2}" />`;
+      }
+      [{ d: 0, t: 'N', c: '#DC2626' }, { d: 90, t: 'E', c: '#0F172A' }, { d: 180, t: 'S', c: '#0F172A' }, { d: 270, t: 'W', c: '#0F172A' }]
+        .forEach(it => {
+          const p = polarToXY(cx, cy, r - 24, it.d);
+          html += `<text x="${p.x}" y="${p.y}" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="900" fill="${it.c}">${it.t}</text>`;
+        });
+      [30, 60, 120, 150, 210, 240, 300, 330].forEach(d => {
+        const p = polarToXY(cx, cy, r - 22, d);
+        html += `<text x="${p.x}" y="${p.y}" text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="800" fill="#475569">${d}</text>`;
+      });
+      svg.innerHTML = html;
+    }
+
+    let smoothSin = 0, smoothCos = 0, hasHeadingSample = false;
+    function onDeviceOrientation(e) {
+      let heading = null;
+      if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
+        heading = e.webkitCompassHeading;
+      } else if (e.alpha !== null && e.alpha !== undefined) {
+        heading = (360 - e.alpha) % 360;
+      }
+      if (heading === null) return;
+
+      // 画面向き補正
+      const screenAngle = (screen.orientation && typeof screen.orientation.angle === 'number')
+        ? screen.orientation.angle : (window.orientation || 0);
+      heading = normDeg(heading + screenAngle);
+
+      // 円周移動平均で手ブレ平滑化
+      const rad = heading * Math.PI / 180;
+      if (!hasHeadingSample) {
+        smoothSin = Math.sin(rad);
+        smoothCos = Math.cos(rad);
+        hasHeadingSample = true;
+      } else {
+        smoothSin = smoothSin * 0.72 + Math.sin(rad) * 0.28;
+        smoothCos = smoothCos * 0.72 + Math.cos(rad) * 0.28;
+      }
+      const smoothed = normDeg(Math.round(Math.atan2(smoothSin, smoothCos) * 180 / Math.PI));
+      state.liveHeading = smoothed;
+      state.compassActive = true;
+
+      document.getElementById('liveCompassDial').style.transform = `rotate(${-smoothed}deg)`;
+      document.getElementById('liveHeadingText').textContent = `${smoothed}°`;
+      document.getElementById('liveCardinalText').textContent = degToCardinal(smoothed);
+      document.getElementById('compassSensorMsg').textContent = 'コンパス稼働中（鉄やエンジンから離して計測）';
+      document.getElementById('btnEnableCompass').classList.add('hidden');
+    }
+
+    let orientationBound = false;
+    function bindCompassEvents() {
+      if (orientationBound) return;
+      orientationBound = true;
+      if ('ondeviceorientationabsolute' in window) {
+        window.addEventListener('deviceorientationabsolute', onDeviceOrientation, true);
+      } else {
+        window.addEventListener('deviceorientation', onDeviceOrientation, true);
+      }
+    }
+
+    async function requestCompassStart(fromUserClick) {
+      if (typeof DeviceOrientationEvent === 'undefined') {
+        document.getElementById('compassSensorMsg').textContent = 'この端末はコンパス非対応です（数字入力を使用）';
+        return;
+      }
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        if (!fromUserClick) {
+          document.getElementById('compassSensorMsg').textContent = '右の「コンパス起動」を押して許可してください';
+          document.getElementById('btnEnableCompass').classList.remove('hidden');
+          return;
+        }
+        try {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res === 'granted') {
+            bindCompassEvents();
+            showToast('コンパスを起動しました');
+          } else {
+            document.getElementById('compassSensorMsg').textContent = 'コンパス許可が拒否されました';
+          }
+        } catch (err) {
+          document.getElementById('compassSensorMsg').textContent = 'コンパス起動エラー（HTTPS環境が必要）';
+        }
+      } else {
+        bindCompassEvents();
+        setTimeout(() => {
+          if (!state.compassActive) {
+            document.getElementById('compassSensorMsg').textContent = '方位センサー未検出（スマホで開くか数字入力を使用）';
+          }
+        }, 1800);
+      }
+    }
+    document.getElementById('btnEnableCompass').addEventListener('click', () => requestCompassStart(true));
+
+    // ========= SVGコンパス（記録の可視化・直近1時間・±90°） =========
     function renderCompassSvg(svgEl, records, boatConf, isLarge) {
       const size = isLarge ? 320 : 180;
       const cx = size / 2, cy = size / 2;
       const outerR = isLarge ? 124 : 72;
       const needleR = outerR - (isLarge ? 10 : 7);
-      const fillCol = boatConf.color;
-      const lineCol = boatConf.compassStroke;
+      const fillCol = boatConf.color, lineCol = boatConf.stroke;
       let html = '';
 
       html += `<circle cx="${cx}" cy="${cy}" r="${outerR}" fill="#F8FAFC" stroke="#0F172A" stroke-width="${isLarge ? 3.5 : 2.5}" />`;
@@ -347,18 +636,16 @@
       html += `<circle cx="${cx}" cy="${cy}" r="${outerR * 0.33}" fill="none" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3" />`;
 
       for (let d = 0; d < 360; d += (isLarge ? 10 : 30)) {
-        const isMajor = d % 90 === 0, isMid = d % 30 === 0;
-        const len = isMajor ? (isLarge ? 11 : 7) : (isMid ? (isLarge ? 7 : 5) : 4);
+        const isMaj = d % 90 === 0, isMid = d % 30 === 0;
+        const len = isMaj ? (isLarge ? 11 : 7) : (isMid ? (isLarge ? 7 : 5) : 4);
         const p1 = polarToXY(cx, cy, outerR, d), p2 = polarToXY(cx, cy, outerR - len, d);
-        html += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${isMajor ? '#0F172A' : '#64748B'}" stroke-width="${isMajor ? 2.2 : 1.2}" />`;
+        html += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${isMaj ? '#0F172A' : '#64748B'}" stroke-width="${isMaj ? 2.2 : 1.2}" />`;
       }
-
-      [{ deg: 0, l: 'N', c: '#DC2626' }, { deg: 90, l: 'E', c: '#0F172A' }, { deg: 180, l: 'S', c: '#0F172A' }, { deg: 270, l: 'W', c: '#0F172A' }]
+      [{ d: 0, l: 'N', c: '#DC2626' }, { d: 90, l: 'E', c: '#0F172A' }, { d: 180, l: 'S', c: '#0F172A' }, { d: 270, l: 'W', c: '#0F172A' }]
         .forEach(it => {
-          const p = polarToXY(cx, cy, outerR + (isLarge ? 16 : 11), it.deg);
+          const p = polarToXY(cx, cy, outerR + (isLarge ? 16 : 11), it.d);
           html += `<text x="${p.x}" y="${p.y}" text-anchor="middle" dominant-baseline="central" font-size="${isLarge ? 16 : 12}" font-weight="900" fill="${it.c}">${it.l}</text>`;
         });
-
       if (isLarge) {
         [30, 60, 120, 150, 210, 240, 300, 330].forEach(d => {
           const p = polarToXY(cx, cy, outerR + 15, d);
@@ -384,16 +671,15 @@
         } else {
           const pTip = polarToXY(cx, cy, needleR, arc.center);
           if (isLatest) {
-            html += `<line x1="${cx}" y1="${cy}" x2="${pTip.x}" y2="${pTip.y}" stroke="#0F172A" stroke-width="${isLarge ? 9.5 : 6.5}" stroke-linecap="round" />`;
-            html += `<line x1="${cx}" y1="${cy}" x2="${pTip.x}" y2="${pTip.y}" stroke="${fillCol}" stroke-width="${isLarge ? 5.8 : 4}" stroke-linecap="round" />`;
-            html += `<circle cx="${pTip.x}" cy="${pTip.y}" r="${isLarge ? 6 : 4}" fill="${fillCol}" stroke="#0F172A" stroke-width="2" />`;
+            html += `<line x1="${cx}" y1="${cy}" x2="${pTip.x}" y2="${pTip.y}" stroke="#0F172A" stroke-width="${isLarge ? 9 : 6}" stroke-linecap="round" />`;
+            html += `<line x1="${cx}" y1="${cy}" x2="${pTip.x}" y2="${pTip.y}" stroke="${fillCol}" stroke-width="${isLarge ? 5.5 : 3.8}" stroke-linecap="round" />`;
+            html += `<circle cx="${pTip.x}" cy="${pTip.y}" r="${isLarge ? 5.5 : 3.8}" fill="${fillCol}" stroke="#0F172A" stroke-width="2" />`;
           } else {
-            html += `<line x1="${cx}" y1="${cy}" x2="${pTip.x}" y2="${pTip.y}" stroke="${lineCol}" stroke-opacity="${opacity}" stroke-width="${isLarge ? 3.5 : 2.3}" stroke-linecap="round" />`;
+            html += `<line x1="${cx}" y1="${cy}" x2="${pTip.x}" y2="${pTip.y}" stroke="${lineCol}" stroke-opacity="${opacity}" stroke-width="${isLarge ? 3.4 : 2.2}" stroke-linecap="round" />`;
           }
         }
       });
 
-      // 最新風向に対する ±90° 基準線と角度バッジ
       if (isLarge && records.length > 0) {
         const latest = records[records.length - 1];
         const arc = getArcInfo(latest.dirStart, latest.dirEnd);
@@ -402,7 +688,6 @@
         const pPlus = polarToXY(cx, cy, outerR - 4, degPlus);
         const pMinus = polarToXY(cx, cy, outerR - 4, degMinus);
         html += `<line x1="${pMinus.x}" y1="${pMinus.y}" x2="${pPlus.x}" y2="${pPlus.y}" stroke="#0F172A" stroke-width="2" stroke-dasharray="5 4" opacity="0.85" />`;
-
         const badgeR = outerR - 28;
         [{ pos: polarToXY(cx, cy, badgeR, degPlus), l: `+90°:${degPlus}°` },
          { pos: polarToXY(cx, cy, badgeR, degMinus), l: `-90°:${degMinus}°` }].forEach(b => {
@@ -415,130 +700,379 @@
       svgEl.innerHTML = html;
     }
 
-    // ========= 海上ポジションマップ描画 =========
-    function renderMarineMap() {
-      const svg = document.getElementById('marineMapSvg');
-      const W = 360, H = 320;
-      let html = '';
+    // ========= MapLibre GL JS（国土地理院 白地図・細線ズーム対応矢印・マーク） =========
+    let map = null;
+    let mapReady = false;
+    let boatMarkers = [];
+    let markMarkers = [];
 
-      for (let x = 36; x < W; x += 36) html += `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1" />`;
-      for (let y = 32; y < H; y += 32) html += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1" />`;
+    // ズームしても太く潰れない高解像度・細線矢印アイコンをCanvas生成（中心＝計測地点、上＝北0°）
+    function createArrowIconData(fillColor, strokeColor, isLatest) {
+      const w = 64, h = 240; // pixelRatio=2 → 画面上 32x120px
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      const cx = w / 2, cy = h / 2; // (32, 120) が回転中心かつ計測地点
+      const len = isLatest ? 96 : 70; // 画面上 48px / 35px
+      const tipY = cy - len;
 
-      html += `<g transform="translate(26,28)"><circle cx="0" cy="0" r="15" fill="#0A1628" fill-opacity="0.85" stroke="#FFFFFF" stroke-width="1.5" /><text x="0" y="1" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="900" fill="#F87171">N</text></g>`;
-      html += `<g transform="translate(${W/2},${H/2})"><polygon points="0,-10 9,7 -9,7" fill="#FACC15" stroke="#0A1628" stroke-width="2" /><text x="0" y="20" text-anchor="middle" font-size="10" font-weight="900" fill="#FEF08A" stroke="#0A1628" stroke-width="2.5" paint-order="stroke">基準点</text></g>`;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
 
-      const now = Date.now();
-      Object.keys(BOATS).forEach(boatName => {
-        const recent = getRecentRecords(boatName);
-        const isMine = boatName === state.myBoat;
-        const isOnlineOther = Boolean(state.boatLocks[boatName] && state.boatLocks[boatName].deviceId !== state.deviceId);
-        // 自艇・直近1時間記録あり・オンライン使用中の他艇をすべて地図に表示
-        if (!isMine && recent.length === 0 && !isOnlineOther) return;
+      // 外枠（白地図上でもくっきり見える極細ダーク枠）
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx, tipY + 12);
+      ctx.strokeStyle = isLatest ? '#0A1628' : '#FFFFFF';
+      ctx.lineWidth = isLatest ? 7.5 : 5.2;
+      ctx.stroke();
 
-        const pos = state.positions[boatName] || { x: 50, y: 50 };
-        const px = (pos.x / 100) * W, py = (pos.y / 100) * H;
-        const color = BOATS[boatName].color;
+      // 本体シャフト（細いシャープ線）
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx, tipY + 10);
+      ctx.strokeStyle = isLatest ? fillColor : strokeColor;
+      ctx.lineWidth = isLatest ? 4.0 : 2.8;
+      ctx.stroke();
 
-        recent.forEach((rec, idx) => {
-          const isLatest = idx === recent.length - 1;
-          const ageRatio = Math.min(1, Math.max(0, (now - rec.timestamp) / ONE_HOUR_MS));
-          const opacity = isLatest ? 1.0 : (0.78 - ageRatio * 0.36);
-          const arc = getArcInfo(rec.dirStart, rec.dirEnd);
-          const arrowLen = isLatest ? 82 : 60;
-          const tip = polarToXY(px, py, arrowLen, arc.center);
-          const lw = polarToXY(tip.x, tip.y, isLatest ? 15 : 9, arc.center + 150);
-          const rw = polarToXY(tip.x, tip.y, isLatest ? 15 : 9, arc.center - 150);
+      // 鋭い矢じり
+      const headW = isLatest ? 9 : 6.5;
+      const headH = isLatest ? 18 : 13;
+      ctx.beginPath();
+      ctx.moveTo(cx, tipY);
+      ctx.lineTo(cx - headW, tipY + headH);
+      ctx.lineTo(cx, tipY + headH - 4);
+      ctx.lineTo(cx + headW, tipY + headH);
+      ctx.closePath();
+      ctx.fillStyle = isLatest ? fillColor : strokeColor;
+      ctx.fill();
+      ctx.strokeStyle = '#0A1628';
+      ctx.lineWidth = isLatest ? 2.2 : 1.4;
+      ctx.stroke();
 
-          if (arc.isRange && isLatest) {
-            const pS = polarToXY(px, py, arrowLen - 6, arc.start), pE = polarToXY(px, py, arrowLen - 6, arc.end);
-            html += `<path d="M ${px} ${py} L ${pS.x} ${pS.y} A ${arrowLen-6} ${arrowLen-6} 0 ${arc.span > 180 ? 1 : 0} 1 ${pE.x} ${pE.y} Z" fill="${color}" fill-opacity="0.35" stroke="#FFFFFF" stroke-width="1.5" />`;
-          }
+      // 計測地点の根元ドット
+      ctx.beginPath();
+      ctx.arc(cx, cy, isLatest ? 5.5 : 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = fillColor;
+      ctx.fill();
+      ctx.strokeStyle = '#0A1628';
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
-          if (isLatest) {
-            html += `<line x1="${px}" y1="${py}" x2="${tip.x}" y2="${tip.y}" stroke="#000000" stroke-width="11" stroke-linecap="round" />`;
-            html += `<line x1="${px}" y1="${py}" x2="${tip.x}" y2="${tip.y}" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" />`;
-            html += `<line x1="${px}" y1="${py}" x2="${tip.x}" y2="${tip.y}" stroke="${color}" stroke-width="4.8" stroke-linecap="round" />`;
-            html += `<polygon points="${tip.x},${tip.y} ${lw.x},${lw.y} ${rw.x},${rw.y}" fill="${color}" stroke="#000000" stroke-width="2.4" stroke-linejoin="round" />`;
-            const lp = polarToXY(px, py, arrowLen + 15, arc.center);
-            html += `<rect x="${lp.x - 22}" y="${lp.y - 9}" width="44" height="18" rx="5" fill="#0A1628" stroke="#FFFFFF" stroke-width="1.3" />`;
-            html += `<text x="${lp.x}" y="${lp.y}" text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="900" fill="#FFFFFF">${Math.round(arc.center)}°</text>`;
-          } else {
-            html += `<line x1="${px}" y1="${py}" x2="${tip.x}" y2="${tip.y}" stroke="#000000" stroke-opacity="${opacity * 0.75}" stroke-width="5.2" stroke-linecap="round" />`;
-            html += `<line x1="${px}" y1="${py}" x2="${tip.x}" y2="${tip.y}" stroke="${color}" stroke-opacity="${opacity}" stroke-width="3" stroke-linecap="round" />`;
+      return ctx.getImageData(0, 0, w, h);
+    }
+
+    function initMap() {
+      map = new maplibregl.Map({
+        container: 'marineMap',
+        center: ODO_CENTER,
+        zoom: ODO_ZOOM,
+        minZoom: 9,
+        maxZoom: 18,
+        dragRotate: true,
+        touchZoomRotate: true,
+        touchPitch: false,
+        pitchWithRotate: false,
+        style: {
+          version: 8,
+          sources: {
+            gsiBlank: {
+              type: 'raster',
+              tiles: ['https://cyberjapandata.gsi.go.jp/xyz/blank/{z}/{x}/{y}.png'],
+              tileSize: 256,
+              minzoom: 5,
+              maxzoom: 14, // ズーム14のタイルを18まで滑らかに拡大表示（真っ白防止）
+              attribution: '地図データ: 国土地理院（白地図）'
+            }
+          },
+          layers: [
+            { id: 'bg-sea', type: 'background', paint: { 'background-color': '#CFE6F7' } },
+            { id: 'gsi-blank-layer', type: 'raster', source: 'gsiBlank', paint: { 'raster-opacity': 0.95 } }
+          ]
+        }
+      });
+
+      map.on('load', () => {
+        // 各艇の最新用・過去用 細線矢印アイコンを登録
+        ACTIVE_BOATS.forEach(b => {
+          const c = BOATS[b];
+          map.addImage(`arrow_latest_${b}`, createArrowIconData(c.color, c.stroke, true), { pixelRatio: 2 });
+          map.addImage(`arrow_past_${b}`, createArrowIconData(c.color, c.stroke, false), { pixelRatio: 2 });
+        });
+
+        map.addSource('wind-arrows', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] }
+        });
+
+        // 過去1時間の矢印（下に描画）
+        map.addLayer({
+          id: 'wind-arrows-past',
+          type: 'symbol',
+          source: 'wind-arrows',
+          filter: ['==', ['get', 'isLatest'], false],
+          layout: {
+            'icon-image': ['get', 'icon'],
+            'icon-rotate': ['get', 'deg'],
+            'icon-rotation-alignment': 'map',
+            'icon-pitch-alignment': 'map',
+            'icon-anchor': 'center',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true
+          },
+          paint: {
+            'icon-opacity': ['get', 'opacity']
           }
         });
 
-        html += `<g class="boat-marker" data-boat="${boatName}" style="cursor:${isMine ? 'grab' : 'not-allowed'}">`;
-        if (isMine) html += `<circle cx="${px}" cy="${py}" r="22" fill="none" stroke="#FDE047" stroke-width="2.5" stroke-dasharray="4 3" class="pulse-ring" />`;
-        html += `<circle cx="${px}" cy="${py}" r="14" fill="${color}" stroke="#0A1628" stroke-width="3.5" />`;
-        html += `<circle cx="${px}" cy="${py}" r="12" fill="none" stroke="#FFFFFF" stroke-width="1.5" />`;
-        html += `<text x="${px}" y="${py + 28}" text-anchor="middle" font-size="11" font-weight="900" fill="#FFFFFF" stroke="#0A1628" stroke-width="3.5" paint-order="stroke">${boatName}${isMine ? ' (移動可)' : ' 🔒'}</text>`;
-        html += `</g>`;
-      });
+        // 最新矢印（一番手前に濃く描画）
+        map.addLayer({
+          id: 'wind-arrows-latest',
+          type: 'symbol',
+          source: 'wind-arrows',
+          filter: ['==', ['get', 'isLatest'], true],
+          layout: {
+            'icon-image': ['get', 'icon'],
+            'icon-rotate': ['get', 'deg'],
+            'icon-rotation-alignment': 'map',
+            'icon-pitch-alignment': 'map',
+            'icon-anchor': 'center',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true
+          },
+          paint: {
+            'icon-opacity': 1
+          }
+        });
 
-      svg.innerHTML = html;
+        mapReady = true;
+        updateMapData();
+      });
     }
 
-    // ========= 全体描画 =========
+    function createMarkPinHtml(mark) {
+      let iconSvg = '';
+      if (mark.kind === 'ピンク') {
+        iconSvg = `<svg width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="10" fill="#EC4899" stroke="#FFFFFF" stroke-width="2.5"/><circle cx="13" cy="13" r="11" fill="none" stroke="#0A1628" stroke-width="1.5"/></svg>`;
+      } else if (mark.kind === '赤') {
+        iconSvg = `<svg width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="10" fill="#EF4444" stroke="#FFFFFF" stroke-width="2.5"/><circle cx="13" cy="13" r="11" fill="none" stroke="#0A1628" stroke-width="1.5"/></svg>`;
+      } else {
+        // 梵天（ポール＋旗アイコン）
+        iconSvg = `<svg width="28" height="30" viewBox="0 0 28 30"><line x1="9" y1="3" x2="9" y2="27" stroke="#0A1628" stroke-width="3" stroke-linecap="round"/><polygon points="10,4 26,9 10,15" fill="#F97316" stroke="#0A1628" stroke-width="1.8"/><circle cx="9" cy="26" r="3" fill="#FFFFFF" stroke="#0A1628" stroke-width="2"/></svg>`;
+      }
+      return `${iconSvg}<div class="mark-pin-label">${escapeHtml(mark.role)}</div>`;
+    }
+
+    function updateMapData() {
+      if (!mapReady) return;
+
+      // 1. 直近1時間の風向矢印（計測地点のGPS座標ごと）
+      const now = Date.now();
+      const features = [];
+      ACTIVE_BOATS.forEach(boat => {
+        const recent = getRecentRecords(boat).filter(r => r.lat !== null && r.lng !== null && !isNaN(r.lat) && !isNaN(r.lng));
+        recent.forEach((rec, idx) => {
+          const isLatest = idx === recent.length - 1;
+          const ageRatio = Math.min(1, Math.max(0, (now - rec.timestamp) / ONE_HOUR_MS));
+          const opacity = isLatest ? 1.0 : Math.max(0.35, 0.80 - ageRatio * 0.42);
+          const arc = getArcInfo(rec.dirStart, rec.dirEnd);
+          features.push({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [rec.lng, rec.lat] },
+            properties: {
+              icon: isLatest ? `arrow_latest_${boat}` : `arrow_past_${boat}`,
+              deg: arc.center,
+              isLatest: isLatest,
+              opacity: opacity
+            }
+          });
+        });
+      });
+      const src = map.getSource('wind-arrows');
+      if (src) src.setData({ type: 'FeatureCollection', features });
+
+      // 2. 船の現在位置マーカー
+      boatMarkers.forEach(m => m.remove());
+      boatMarkers = [];
+      ACTIVE_BOATS.forEach(boat => {
+        const isMine = boat === state.myBoat;
+        const pos = (isMine && state.myGps) ? state.myGps : state.positions[boat];
+        if (!pos || pos.lat == null || pos.lng == null) return;
+
+        const el = document.createElement('div');
+        el.className = 'boat-pin';
+        el.innerHTML = `
+          <div class="boat-pin-dot ${isMine ? 'boat-pin-self' : ''}" style="background:${BOATS[boat].color}"></div>
+          <div class="boat-pin-label">${boat}${isMine ? ' (現在地)' : ''}</div>
+        `;
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (isMine && !BOATS[state.myBoat].isViewer) {
+            openPlaceMarkModal();
+          } else {
+            showToast(`${boat} の最新位置 (${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)})`);
+          }
+        });
+        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([pos.lng, pos.lat])
+          .addTo(map);
+        boatMarkers.push(marker);
+      });
+
+      // 3. マーク一覧のマーカー
+      markMarkers.forEach(m => m.remove());
+      markMarkers = [];
+      state.marks.forEach(mk => {
+        if (mk.lat == null || mk.lng == null) return;
+        const el = document.createElement('div');
+        el.className = 'mark-pin';
+        el.innerHTML = createMarkPinHtml(mk);
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openMarkDetailModal(mk);
+        });
+        const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+          .setLngLat([mk.lng, mk.lat])
+          .addTo(map);
+        markMarkers.push(marker);
+      });
+    }
+
+    // マップボタン操作
+    document.getElementById('btnToggleFullscreen').addEventListener('click', () => {
+      const container = document.getElementById('mapContainer');
+      const isFs = container.classList.toggle('is-fullscreen');
+      document.getElementById('btnToggleFullscreen').textContent = isFs ? '✕ 閉じる' : '⛶ 全画面';
+      setTimeout(() => { if (map) map.resize(); }, 60);
+    });
+    document.getElementById('btnResetNorth').addEventListener('click', () => {
+      if (map) map.easeTo({ bearing: 0, duration: 350 });
+    });
+    document.getElementById('btnCenterMe').addEventListener('click', () => {
+      if (!map) return;
+      if (state.myGps) {
+        map.easeTo({ center: [state.myGps.lng, state.myGps.lat], zoom: Math.max(map.getZoom(), 14), duration: 450 });
+      } else {
+        map.easeTo({ center: ODO_CENTER, zoom: ODO_ZOOM, bearing: 0, duration: 450 });
+        showToast(BOATS[state.myBoat].isViewer ? '小戸・能古島エリアへ戻りました' : 'GPS未取得のため小戸エリアへ戻りました');
+      }
+    });
+    document.getElementById('btnPlaceMarkHere').addEventListener('click', openPlaceMarkModal);
+
+    // ========= GPS自動更新（1分ごと・閲覧専用は停止） =========
+    function fetchGpsOnce(silent = false) {
+      if (BOATS[state.myBoat].isViewer) {
+        document.getElementById('gpsStatusBadge').textContent = 'GPS: 閲覧専用OFF';
+        return;
+      }
+      if (!navigator.geolocation) {
+        document.getElementById('gpsStatusBadge').textContent = 'GPS非対応';
+        return;
+      }
+      navigator.geolocation.getCurrentPosition((pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const now = Date.now();
+        state.myGps = { lat, lng, updatedAt: now };
+        state.positions[state.myBoat] = { lat, lng, updatedAt: now, timeStr: formatTimeSec(now) };
+        saveLocal();
+        document.getElementById('gpsStatusBadge').textContent = `GPS更新 ${formatTime(now)}`;
+        document.getElementById('gpsCoordText').textContent = `現在地: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        updateMapData();
+        syncWithSheet(false);
+      }, (err) => {
+        document.getElementById('gpsStatusBadge').textContent = 'GPS未許可/失敗';
+        if (!silent) showToast('位置情報の許可をONにしてください');
+      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 });
+    }
+
+    // ========= 画面全体の描画 =========
     function renderAll() {
       const conf = BOATS[state.myBoat];
+      const isViewer = conf.isViewer;
       document.getElementById('urlWarning').classList.toggle('hidden', isGasConfigured());
 
+      // ヘッダー
       document.getElementById('headerBoatDot').style.backgroundColor = conf.color;
       document.getElementById('headerBoatName').textContent = state.myBoat;
-      document.getElementById('myBoatDot').style.backgroundColor = conf.color;
-      document.getElementById('myBoatTitle').textContent = state.myBoat;
-      const btnRec = document.getElementById('btnRecord');
-      btnRec.style.backgroundColor = conf.color;
-      btnRec.style.color = conf.btnText;
+      document.getElementById('viewerBanner').classList.toggle('hidden', !isViewer);
+      document.getElementById('inputSection').classList.toggle('hidden', isViewer);
+      document.getElementById('myWindSection').classList.toggle('hidden', isViewer);
+      document.getElementById('mapMarkBtnWrap').classList.toggle('hidden', isViewer);
 
-      const isSingle = state.inputMode === 'single';
-      document.getElementById('modeSingle').className = `py-2 rounded-xl font-black text-sm border-2 transition ${isSingle ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-300'}`;
-      document.getElementById('modeRange').className = `py-2 rounded-xl font-black text-sm border-2 transition ${!isSingle ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-300'}`;
-      document.getElementById('displaySingleWrap').classList.toggle('hidden', !isSingle);
-      document.getElementById('displayRangeWrap').classList.toggle('hidden', isSingle);
-      document.getElementById('valSingle').textContent = state.valSingle || '---';
-      document.getElementById('valStart').textContent = state.valStart || '---';
-      document.getElementById('valEnd').textContent = state.valEnd || '---';
-      document.getElementById('boxStart').className = `text-left rounded-xl px-3 py-2 border-2 transition ${state.activeField === 'start' ? 'bg-slate-900 text-white border-sky-400 ring-2 ring-sky-300' : 'bg-slate-100 text-slate-700 border-slate-300'}`;
-      document.getElementById('boxEnd').className = `text-left rounded-xl px-3 py-2 border-2 transition ${state.activeField === 'end' ? 'bg-slate-900 text-white border-sky-400 ring-2 ring-sky-300' : 'bg-slate-100 text-slate-700 border-slate-300'}`;
+      if (!isViewer) {
+        // 入力ボタン配色
+        const btnCompRec = document.getElementById('btnCompassRecord');
+        btnCompRec.style.backgroundColor = conf.color;
+        btnCompRec.style.color = conf.btnText;
+        const btnKeyRec = document.getElementById('btnRecordKeypad');
+        btnKeyRec.style.backgroundColor = conf.color;
+        btnKeyRec.style.color = conf.btnText;
 
-      const myRecent = getRecentRecords(state.myBoat);
-      renderCompassSvg(document.getElementById('myCompassSvg'), myRecent, conf, true);
+        // 入力タブ表示
+        const isComp = state.inputTab === 'compass';
+        document.getElementById('tabCompass').className = `py-2 rounded-xl font-black text-sm border-2 transition ${isComp ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-300'}`;
+        document.getElementById('tabKeypad').className = `py-2 rounded-xl font-black text-sm border-2 transition ${!isComp ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-300'}`;
+        document.getElementById('compassInputPanel').classList.toggle('hidden', !isComp);
+        document.getElementById('keypadInputPanel').classList.toggle('hidden', isComp);
 
-      if (myRecent.length > 0) {
-        const latest = myRecent[myRecent.length - 1];
-        document.getElementById('myLatestAngle').textContent = formatDirLabel(latest);
-        document.getElementById('myLatestTime').textContent = formatTimeSec(latest.timestamp);
-        document.getElementById('myLatestMemo').textContent = latest.memo || '';
-      } else {
-        document.getElementById('myLatestAngle').textContent = '直近1時間なし';
-        document.getElementById('myLatestTime').textContent = '--:--';
-        document.getElementById('myLatestMemo').textContent = '';
+        const isSingle = state.inputMode === 'single';
+        document.getElementById('modeSingle').className = `py-1.5 rounded-xl font-black text-xs border-2 transition ${isSingle ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-300'}`;
+        document.getElementById('modeRange').className = `py-1.5 rounded-xl font-black text-xs border-2 transition ${!isSingle ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-600 border-slate-300'}`;
+        document.getElementById('displaySingleWrap').classList.toggle('hidden', !isSingle);
+        document.getElementById('displayRangeWrap').classList.toggle('hidden', isSingle);
+        document.getElementById('valSingle').textContent = state.valSingle || '---';
+        document.getElementById('valStart').textContent = state.valStart || '---';
+        document.getElementById('valEnd').textContent = state.valEnd || '---';
+        document.getElementById('boxStart').className = `text-left rounded-xl px-3 py-2 border-2 transition ${state.activeField === 'start' ? 'bg-slate-900 text-white border-sky-400 ring-2 ring-sky-300' : 'bg-slate-100 text-slate-700 border-slate-300'}`;
+        document.getElementById('boxEnd').className = `text-left rounded-xl px-3 py-2 border-2 transition ${state.activeField === 'end' ? 'bg-slate-900 text-white border-sky-400 ring-2 ring-sky-300' : 'bg-slate-100 text-slate-700 border-slate-300'}`;
+
+        // 自艇コンパス（直近1時間）
+        document.getElementById('myBoatDot').style.backgroundColor = conf.color;
+        document.getElementById('myBoatTitle').textContent = state.myBoat;
+        const myRecent = getRecentRecords(state.myBoat);
+        renderCompassSvg(document.getElementById('myCompassSvg'), myRecent, conf, true);
+
+        if (myRecent.length > 0) {
+          const latest = myRecent[myRecent.length - 1];
+          document.getElementById('myLatestAngle').textContent = formatDirLabel(latest);
+          document.getElementById('myLatestTime').textContent = formatTimeSec(latest.timestamp);
+          document.getElementById('myLatestMemo').textContent = latest.memo || '';
+        } else {
+          document.getElementById('myLatestAngle').textContent = '直近1時間なし';
+          document.getElementById('myLatestTime').textContent = '--:--';
+          document.getElementById('myLatestMemo').textContent = '';
+        }
+
+        document.getElementById('myRecentList').innerHTML = myRecent.slice().reverse().map(rec => `
+          <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-mono font-bold text-slate-500">${formatTime(rec.timestamp)}</span>
+              <span class="font-mono font-black text-base text-slate-900">${formatDirLabel(rec)}</span>
+              <span class="truncate text-blue-700 font-bold">${rec.memo ? escapeHtml(rec.memo) : ''}</span>
+              ${rec.synced === false ? '<span class="text-[10px] px-1 rounded bg-amber-200 text-amber-900 font-bold">未送信</span>' : ''}
+            </div>
+            <button onclick="handleDeleteRecord('${escapeHtml(rec.id)}')" class="text-slate-400 hover:text-rose-600 font-bold px-1.5">✕</button>
+          </div>
+        `).join('');
       }
 
-      document.getElementById('myRecentList').innerHTML = myRecent.slice().reverse().map(rec => `
-        <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="font-mono font-bold text-slate-500">${formatTime(rec.timestamp)}</span>
-            <span class="font-mono font-black text-base text-slate-900">${formatDirLabel(rec)}</span>
-            <span class="truncate text-blue-700 font-bold">${rec.memo ? escapeHtml(rec.memo) : ''}</span>
-            ${rec.synced === false ? '<span class="text-[10px] px-1 rounded bg-amber-200 text-amber-900 font-bold">未送信</span>' : ''}
-          </div>
-          <button onclick="handleDeleteRecord('${escapeHtml(rec.id)}')" class="text-slate-400 hover:text-rose-600 font-bold px-1.5">✕</button>
-        </div>
-      `).join('');
-
-      // 他艇セクション（記録が1件もない時は非表示）
+      // 他艇（閲覧専用時は全艇）の共有風向（直近1時間のみ）
       const otherSection = document.getElementById('otherBoatsSection');
       const otherGrid = document.getElementById('otherBoatsGrid');
-      const others = Object.keys(BOATS)
-        .filter(b => b !== state.myBoat)
-        .map(b => ({ name: b, records: getRecentRecords(b) }))
-        .filter(item => item.records.length > 0);
+      document.getElementById('otherSectionTitle').textContent = isViewer ? '各艇の風向（直近1時間）' : '他艇の共有風向（直近1時間）';
+
+      const targetBoats = isViewer ? ACTIVE_BOATS : ACTIVE_BOATS.filter(b => b !== state.myBoat);
+      const others = targetBoats.map(b => ({ name: b, records: getRecentRecords(b) })).filter(it => it.records.length > 0);
 
       if (others.length === 0) {
-        otherSection.classList.add('hidden');
+        if (isViewer) {
+          otherSection.classList.remove('hidden');
+          otherGrid.innerHTML = '<div class="col-span-2 text-center py-6 text-sm font-bold text-slate-400">直近1時間の記録はまだありません</div>';
+        } else {
+          otherSection.classList.add('hidden');
+        }
       } else {
         otherSection.classList.remove('hidden');
         otherGrid.innerHTML = others.map((item, idx) => {
@@ -565,14 +1099,10 @@
         });
       }
 
-      // オンライン他艇表示
-      const activeOthers = Object.keys(state.boatLocks).filter(b => state.boatLocks[b].deviceId !== state.deviceId);
-      document.getElementById('onlineBoatsText').textContent = activeOthers.length ? `稼働中: ${activeOthers.join('・')}` : '';
-
-      renderMarineMap();
+      updateMapData();
     }
 
-    // ========= GAS API通信 =========
+    // ========= GAS通信 =========
     async function postGas(payload) {
       const res = await fetch(GAS_URL, {
         method: 'POST',
@@ -584,46 +1114,43 @@
     }
 
     async function syncWithSheet(isManual = false) {
+      checkDateRollover();
       if (!isGasConfigured() || state.isSyncing) return;
       state.isSyncing = true;
       document.getElementById('syncBtnLabel').textContent = '同期中';
 
       try {
-        const today = getTodayStr();
+        const isViewer = BOATS[state.myBoat].isViewer;
         const pending = state.records.filter(r => r.synced === false);
         const data = await postGas({
           action: 'sync',
-          deviceId: state.deviceId,
-          myBoat: state.myBoat,
-          date: today,
-          myPos: state.positions[state.myBoat],
+          date: state.currentDate,
+          myBoat: isViewer ? '' : state.myBoat,
+          myPos: (!isViewer && state.myGps) ? state.myGps : null,
           pendingRecords: pending
         });
 
         if (data.status === 'ok') {
-          state.boatLocks = data.boatLocks || {};
           state.availableSheets = data.sheets || [];
+          state.marks = data.marks || [];
           const remoteIds = new Set(data.records.map(r => r.id));
           const stillUnsynced = state.records.filter(r => r.synced === false && !remoteIds.has(r.id));
           const remoteMapped = data.records.map(r => ({ ...r, synced: true }));
           state.records = [...remoteMapped, ...stillUnsynced].sort((a, b) => a.timestamp - b.timestamp);
 
-          // 他艇の最新位置を反映（自艇はローカル優先）
+          // サーバー上の各艇位置を反映（自艇のローカル最新GPSは維持）
           const serverPos = data.positions || {};
-          Object.keys(BOATS).forEach(b => {
-            if (b !== state.myBoat && serverPos[b]) state.positions[b] = serverPos[b];
+          ACTIVE_BOATS.forEach(b => {
+            if (serverPos[b]) {
+              if (b === state.myBoat && state.myGps && state.myGps.updatedAt > (serverPos[b].updatedAt || 0)) return;
+              state.positions[b] = serverPos[b];
+            }
           });
 
           saveLocal();
           renderAll();
           document.getElementById('syncStatusText').textContent = `同期済み (${formatTimeSec(Date.now())})`;
-
-          if (data.lockConflict) {
-            showToast(`「${state.myBoat}」は他端末が使用中です。別の艇を選んでください`);
-            openBoatModal();
-          } else if (isManual) {
-            showToast(`同期完了（本日 ${remoteMapped.length}件）`);
-          }
+          if (isManual) showToast(`同期完了（本日 ${remoteMapped.length}件・マーク ${state.marks.length}個）`);
         }
       } catch (err) {
         document.getElementById('syncStatusText').textContent = 'オフライン／同期待機中';
@@ -635,34 +1162,43 @@
       }
     }
 
-    // ========= テンキー＆記録追加 =========
-    function handleNumKey(digit) {
-      const key = state.inputMode === 'single' ? 'valSingle' : (state.activeField === 'start' ? 'valStart' : 'valEnd');
-      if (state[key].length >= 3) return;
-      const next = state[key] + digit;
-      if (Number(next) > 360) { showToast('0〜360°で入力してください'); return; }
-      state[key] = next;
-      if (state.inputMode === 'range' && state.activeField === 'start' && state.valStart.length === 3) state.activeField = 'end';
+    // ========= 風向記録実行（コンパス＆テンキー共通） =========
+    async function saveWindRecord(dirStart, dirEnd) {
+      checkDateRollover();
+      if (BOATS[state.myBoat].isViewer) return;
+      const now = Date.now();
+      const rec = {
+        id: `rec_${now}_${Math.floor(Math.random() * 1000)}`,
+        date: state.currentDate,
+        timestamp: now,
+        timeStr: formatTimeSec(now),
+        boat: state.myBoat,
+        dirStart: dirStart,
+        dirEnd: dirEnd,
+        memo: document.getElementById('memoInput').value.trim(),
+        lat: state.myGps ? state.myGps.lat : null,
+        lng: state.myGps ? state.myGps.lng : null,
+        synced: false
+      };
+      state.records.push(rec);
+      saveLocal();
       renderAll();
+      showToast(`${state.myBoat}: ${formatDirLabel(rec)} を記録しました`);
+      await syncWithSheet(false);
     }
-    document.querySelectorAll('[data-num]').forEach(btn => btn.addEventListener('click', () => handleNumKey(btn.dataset.num)));
-    document.getElementById('keyBack').addEventListener('click', () => {
-      const key = state.inputMode === 'single' ? 'valSingle' : (state.activeField === 'start' ? 'valStart' : 'valEnd');
-      state[key] = state[key].slice(0, -1); renderAll();
-    });
-    document.getElementById('keyClear').addEventListener('click', () => {
-      if (state.inputMode === 'single') state.valSingle = '';
-      else { state.valStart = ''; state.valEnd = ''; state.activeField = 'start'; }
-      renderAll();
-    });
-    document.getElementById('modeSingle').addEventListener('click', () => { state.inputMode = 'single'; state.activeField = 'single'; renderAll(); });
-    document.getElementById('modeRange').addEventListener('click', () => { state.inputMode = 'range'; state.activeField = 'start'; renderAll(); });
-    document.getElementById('boxStart').addEventListener('click', () => { state.activeField = 'start'; renderAll(); });
-    document.getElementById('boxEnd').addEventListener('click', () => { state.activeField = 'end'; renderAll(); });
-    document.querySelectorAll('.memo-chip').forEach(b => b.addEventListener('click', () => { document.getElementById('memoInput').value = b.dataset.memo; }));
-    document.getElementById('btnClearMemo').addEventListener('click', () => { document.getElementById('memoInput').value = ''; });
 
-    document.getElementById('btnRecord').addEventListener('click', async () => {
+    // コンパス中央ボタンで即記録
+    document.getElementById('btnCompassRecord').addEventListener('click', () => {
+      if (state.liveHeading === null) {
+        requestCompassStart(true);
+        showToast('コンパスを起動してからタップしてください');
+        return;
+      }
+      saveWindRecord(state.liveHeading, null);
+    });
+
+    // テンキー記録
+    document.getElementById('btnRecordKeypad').addEventListener('click', () => {
       let dirStart, dirEnd = null;
       if (state.inputMode === 'single') {
         if (state.valSingle === '') { showToast('風向を入力してください'); return; }
@@ -671,25 +1207,9 @@
         if (state.valStart === '' || state.valEnd === '') { showToast('開始と終了を入力してください'); return; }
         dirStart = Number(state.valStart); dirEnd = Number(state.valEnd);
       }
-      const now = Date.now();
-      const myPos = state.positions[state.myBoat] || { x: 50, y: 50, lat: null, lng: null };
-      const rec = {
-        id: `rec_${now}_${Math.floor(Math.random() * 1000)}`,
-        date: getTodayStr(),
-        timestamp: now,
-        timeStr: formatTimeSec(now),
-        boat: state.myBoat,
-        dirStart, dirEnd,
-        memo: document.getElementById('memoInput').value.trim(),
-        posX: myPos.x, posY: myPos.y, lat: myPos.lat, lng: myPos.lng,
-        synced: false
-      };
-      state.records.push(rec);
       state.valSingle = ''; state.valStart = ''; state.valEnd = '';
       state.activeField = state.inputMode === 'single' ? 'single' : 'start';
-      saveLocal(); renderAll();
-      showToast(`${state.myBoat}: ${formatDirLabel(rec)} を記録しました`);
-      await syncWithSheet(false);
+      saveWindRecord(dirStart, dirEnd);
     });
 
     window.handleDeleteRecord = async function(id) {
@@ -699,120 +1219,151 @@
       saveLocal(); renderAll();
       showToast('記録を削除しました');
       if (isGasConfigured()) {
-        try { await postGas({ action: 'delete', date: target.date || getTodayStr(), id }); } catch (e) {}
+        try { await postGas({ action: 'deleteRecord', date: target.date || state.currentDate, id }); } catch (e) {}
       }
     };
 
-    // ========= マップドラッグ＆GPS（自艇のみ） =========
-    const mapSvg = document.getElementById('marineMapSvg');
-    let isDragging = false;
-    mapSvg.addEventListener('pointerdown', (e) => {
-      const marker = e.target.closest('.boat-marker');
-      if (!marker) return;
-      if (marker.dataset.boat !== state.myBoat) {
-        showToast(`動かせるのは自艇（${state.myBoat}）だけです`);
-        return;
-      }
-      isDragging = true;
-      mapSvg.setPointerCapture(e.pointerId);
+    // ========= 入力UIイベント =========
+    document.getElementById('tabCompass').addEventListener('click', () => { state.inputTab = 'compass'; renderAll(); });
+    document.getElementById('tabKeypad').addEventListener('click', () => { state.inputTab = 'keypad'; renderAll(); });
+    document.getElementById('modeSingle').addEventListener('click', () => { state.inputMode = 'single'; state.activeField = 'single'; renderAll(); });
+    document.getElementById('modeRange').addEventListener('click', () => { state.inputMode = 'range'; state.activeField = 'start'; renderAll(); });
+    document.getElementById('boxStart').addEventListener('click', () => { state.activeField = 'start'; renderAll(); });
+    document.getElementById('boxEnd').addEventListener('click', () => { state.activeField = 'end'; renderAll(); });
+    document.querySelectorAll('.memo-chip').forEach(b => b.addEventListener('click', () => { document.getElementById('memoInput').value = b.dataset.memo; }));
+    document.getElementById('btnClearMemo').addEventListener('click', () => { document.getElementById('memoInput').value = ''; });
+
+    document.querySelectorAll('[data-num]').forEach(btn => btn.addEventListener('click', () => {
+      const key = state.inputMode === 'single' ? 'valSingle' : (state.activeField === 'start' ? 'valStart' : 'valEnd');
+      if (state[key].length >= 3) return;
+      const next = state[key] + btn.dataset.num;
+      if (Number(next) > 360) { showToast('0〜360°で入力してください'); return; }
+      state[key] = next;
+      if (state.inputMode === 'range' && state.activeField === 'start' && state.valStart.length === 3) state.activeField = 'end';
+      renderAll();
+    }));
+    document.getElementById('keyBack').addEventListener('click', () => {
+      const key = state.inputMode === 'single' ? 'valSingle' : (state.activeField === 'start' ? 'valStart' : 'valEnd');
+      state[key] = state[key].slice(0, -1); renderAll();
     });
-    mapSvg.addEventListener('pointermove', (e) => {
-      if (!isDragging) return;
-      const rect = mapSvg.getBoundingClientRect();
-      state.positions[state.myBoat].x = Math.round(Math.max(6, Math.min(94, ((e.clientX - rect.left) / rect.width) * 100)) * 10) / 10;
-      state.positions[state.myBoat].y = Math.round(Math.max(8, Math.min(92, ((e.clientY - rect.top) / rect.height) * 100)) * 10) / 10;
-      renderMarineMap();
-    });
-    mapSvg.addEventListener('pointerup', async () => {
-      if (!isDragging) return;
-      isDragging = false;
-      saveLocal();
-      const p = state.positions[state.myBoat];
-      document.getElementById('gpsCoordText').textContent = `自艇位置: X:${p.x}% Y:${p.y}%`;
-      await syncWithSheet(false);
+    document.getElementById('keyClear').addEventListener('click', () => {
+      if (state.inputMode === 'single') state.valSingle = '';
+      else { state.valStart = ''; state.valEnd = ''; state.activeField = 'start'; }
+      renderAll();
     });
 
-    document.getElementById('btnGpsUpdate').addEventListener('click', () => {
-      if (!navigator.geolocation) { showToast('GPS非対応です'); return; }
-      showToast('GPS測位中...');
-      navigator.geolocation.getCurrentPosition(async (pos) => {
-        const lat = pos.coords.latitude, lng = pos.coords.longitude;
-        if (!state.gpsOrigin) state.gpsOrigin = { lat, lng };
-        const dy = (lat - state.gpsOrigin.lat) * 111320;
-        const dx = (lng - state.gpsOrigin.lng) * 111320 * Math.cos(state.gpsOrigin.lat * Math.PI / 180);
-        const scale = 42 / 500;
-        state.positions[state.myBoat] = {
-          x: Math.round(Math.max(8, Math.min(92, 50 + dx * scale)) * 10) / 10,
-          y: Math.round(Math.max(8, Math.min(92, 50 - dy * scale)) * 10) / 10,
-          lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6))
-        };
-        saveLocal(); renderMarineMap();
-        document.getElementById('gpsCoordText').textContent = `GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-        showToast(`GPSで自艇（${state.myBoat}）位置を更新しました`);
-        await syncWithSheet(false);
-      }, (err) => {
-        showToast('GPS取得失敗: 位置情報の許可を確認してください');
-      }, { enableHighAccuracy: true, timeout: 10000 });
-    });
-    document.getElementById('btnSetOrigin').addEventListener('click', () => {
-      state.gpsOrigin = null; saveLocal();
-      showToast('GPS基準点をリセットしました（次回取得位置が中央になります）');
-    });
-
-    // ========= 自艇選択モーダル（他端末ロック対応） =========
+    // ========= 艇選択モーダル（ロックなし・閲覧専用あり） =========
     function openBoatModal() {
       const list = document.getElementById('boatOptionList');
       list.innerHTML = Object.keys(BOATS).map(name => {
         const isMine = name === state.myBoat;
-        const lock = state.boatLocks[name];
-        const lockedByOther = Boolean(lock && lock.deviceId !== state.deviceId);
+        const c = BOATS[name];
         return `
-          <div class="flex items-center justify-between px-3.5 py-3 rounded-xl border-2 ${isMine ? 'border-slate-900 bg-slate-100' : (lockedByOther ? 'border-slate-200 bg-slate-100 opacity-75' : 'border-slate-200 bg-white')}">
-            <button onclick="requestSelectBoat('${name}', false)" ${lockedByOther ? 'disabled' : ''} class="flex-1 flex items-center gap-3 text-left font-black text-base ${lockedByOther ? 'cursor-not-allowed text-slate-400' : 'text-slate-900'}">
-              <span class="w-5 h-5 rounded-full border border-black/30 shrink-0" style="background:${BOATS[name].color}"></span>
+          <button onclick="selectBoat('${name}')" class="w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 font-black text-base transition ${isMine ? 'border-slate-900 bg-slate-100' : 'border-slate-200 bg-white'}">
+            <span class="flex items-center gap-3">
+              <span class="w-5 h-5 rounded-full border border-black/30" style="background:${c.color}"></span>
               <span>${name}</span>
-              ${isMine ? '<span class="text-[11px] px-2 py-0.5 rounded bg-slate-900 text-white">使用中</span>' : ''}
-              ${lockedByOther ? '<span class="text-[11px] px-2 py-0.5 rounded bg-rose-100 text-rose-700">他端末使用中 🔒</span>' : ''}
-            </button>
-            ${lockedByOther ? `<button onclick="requestSelectBoat('${name}', true)" class="ml-2 px-2 py-1 rounded-lg bg-slate-200 hover:bg-rose-200 text-[11px] font-bold text-slate-700">引き継ぎ</button>` : ''}
-          </div>
+              ${c.isViewer ? '<span class="text-[11px] font-bold text-slate-500">（GPSなし）</span>' : ''}
+            </span>
+            ${isMine ? '<span class="text-xs px-2 py-0.5 rounded bg-slate-900 text-white">選択中</span>' : ''}
+          </button>
         `;
       }).join('');
       document.getElementById('boatModal').classList.remove('hidden');
     }
-
-    window.requestSelectBoat = async function(name, force) {
-      if (force && !confirm(`他端末が使用中の「${name}」を強制的に引き継ぎますか？`)) return;
-      if (isGasConfigured()) {
-        try {
-          const res = await postGas({
-            action: 'claim',
-            deviceId: state.deviceId,
-            targetBoat: name,
-            force: force,
-            date: getTodayStr(),
-            posObj: state.positions[name]
-          });
-          if (res.status === 'locked') {
-            state.boatLocks = res.boatLocks || {};
-            showToast(`「${name}」は他端末が使用中です`);
-            openBoatModal();
-            return;
-          }
-          if (res.boatLocks) state.boatLocks = res.boatLocks;
-        } catch (e) {}
-      }
+    window.selectBoat = function(name) {
       state.myBoat = name;
       saveLocal();
       document.getElementById('boatModal').classList.add('hidden');
       renderAll();
-      showToast(`自艇を「${name}」に切り替えました`);
-      syncWithSheet(false);
+      if (BOATS[name].isViewer) {
+        document.getElementById('gpsStatusBadge').textContent = 'GPS: 閲覧専用OFF';
+        showToast('閲覧専用モードに切り替えました');
+      } else {
+        showToast(`「${name}」を選択しました`);
+        fetchGpsOnce(true);
+      }
     };
-
     document.getElementById('btnOpenBoatModal').addEventListener('click', openBoatModal);
     document.getElementById('btnCloseBoatModal').addEventListener('click', () => document.getElementById('boatModal').classList.add('hidden'));
-    document.getElementById('btnSyncNow').addEventListener('click', () => syncWithSheet(true));
+
+    // ========= マーク設置 ＆ タップ消去 =========
+    function renderMarkModalSelections() {
+      document.querySelectorAll('.mk-kind-btn').forEach(b => {
+        const active = b.dataset.kind === state.pendingMarkKind;
+        b.className = `mk-kind-btn py-2.5 rounded-xl border-2 font-black text-sm ${active ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-300'}`;
+      });
+      document.querySelectorAll('.mk-role-btn').forEach(b => {
+        const active = b.dataset.role === state.pendingMarkRole;
+        const span = b.dataset.role === 'オフセット' ? 'col-span-2' : '';
+        b.className = `mk-role-btn py-2 rounded-xl border-2 font-black text-sm ${span} ${active ? 'bg-rose-600 text-white border-rose-700' : 'bg-slate-50 text-slate-700 border-slate-300'}`;
+      });
+    }
+    document.querySelectorAll('.mk-kind-btn').forEach(b => b.addEventListener('click', () => { state.pendingMarkKind = b.dataset.kind; renderMarkModalSelections(); }));
+    document.querySelectorAll('.mk-role-btn').forEach(b => b.addEventListener('click', () => { state.pendingMarkRole = b.dataset.role; renderMarkModalSelections(); }));
+
+    function openPlaceMarkModal() {
+      if (BOATS[state.myBoat].isViewer) { showToast('閲覧専用モードではマークを設置できません'); return; }
+      if (!state.myGps) {
+        fetchGpsOnce(false);
+        showToast('現在地のGPSを取得中です。取得後にもう一度押してください');
+        return;
+      }
+      document.getElementById('placeMarkCoords').textContent = `現在地: ${state.myGps.lat.toFixed(5)}, ${state.myGps.lng.toFixed(5)}`;
+      renderMarkModalSelections();
+      document.getElementById('placeMarkModal').classList.remove('hidden');
+    }
+    document.getElementById('btnCancelPlaceMark').addEventListener('click', () => document.getElementById('placeMarkModal').classList.add('hidden'));
+    document.getElementById('btnConfirmPlaceMark').addEventListener('click', async () => {
+      if (!state.myGps) return;
+      const now = Date.now();
+      const mk = {
+        id: `mk_${now}_${Math.floor(Math.random() * 1000)}`,
+        date: state.currentDate,
+        timeStr: formatTimeSec(now),
+        kind: state.pendingMarkKind,
+        role: state.pendingMarkRole,
+        lat: state.myGps.lat,
+        lng: state.myGps.lng,
+        boat: state.myBoat,
+        createdAt: now
+      };
+      state.marks.push(mk);
+      saveLocal();
+      updateMapData();
+      document.getElementById('placeMarkModal').classList.add('hidden');
+      showToast(`${mk.role}（${mk.kind}）を設置しました`);
+      if (isGasConfigured()) {
+        try {
+          const res = await postGas({ action: 'addMark', ...mk });
+          if (res.status === 'ok' && res.marks) { state.marks = res.marks; saveLocal(); updateMapData(); }
+        } catch (e) {}
+      }
+    });
+
+    function openMarkDetailModal(mk) {
+      state.selectedMarkId = mk.id;
+      const badge = document.getElementById('markDetailBadge');
+      badge.textContent = `種類：${mk.kind}`;
+      badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black ' +
+        (mk.kind === 'ピンク' ? 'bg-pink-100 text-pink-800' : (mk.kind === '赤' ? 'bg-red-100 text-red-800' : 'bg-orange-100 text-orange-800'));
+      document.getElementById('markDetailTitle').textContent = mk.role;
+      document.getElementById('markDetailMeta').textContent = `設置: ${mk.boat || '-'} (${mk.timeStr || ''}) / ${mk.lat.toFixed(5)}, ${mk.lng.toFixed(5)}`;
+      document.getElementById('markDetailModal').classList.remove('hidden');
+    }
+    document.getElementById('btnCloseMarkDetail').addEventListener('click', () => document.getElementById('markDetailModal').classList.add('hidden'));
+    document.getElementById('btnDeleteMarkConfirm').addEventListener('click', async () => {
+      const id = state.selectedMarkId;
+      if (!id) return;
+      state.marks = state.marks.filter(m => m.id !== id);
+      saveLocal();
+      updateMapData();
+      document.getElementById('markDetailModal').classList.add('hidden');
+      showToast('マークを消去しました');
+      if (isGasConfigured()) {
+        try { await postGas({ action: 'deleteMark', date: state.currentDate, id }); } catch (e) {}
+      }
+    });
 
     // ========= 日付別シート履歴モーダル =========
     async function loadHistoryTable(dateStr) {
@@ -825,7 +1376,7 @@
           state.availableSheets = data.sheets || [];
           state.historyRows = data.records || [];
         } else {
-          state.historyRows = state.records.filter(r => (r.date || getTodayStr()) === dateStr);
+          state.historyRows = state.records.filter(r => (r.date || state.currentDate) === dateStr);
         }
         document.getElementById('sheetChips').innerHTML = state.availableSheets.slice(0, 10).map(d =>
           `<button onclick="pickSheetDate('${d}')" class="px-2 py-1 rounded-lg text-xs font-mono font-bold border ${d === dateStr ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-700 border-slate-300'}">${d}</button>`
@@ -855,19 +1406,22 @@
     document.getElementById('btnCloseHistory').addEventListener('click', () => document.getElementById('historyModal').classList.add('hidden'));
     document.getElementById('sheetDateInput').addEventListener('change', (e) => { state.selectedDate = e.target.value; loadHistoryTable(e.target.value); });
     document.getElementById('btnExportCsv').addEventListener('click', () => {
-      const dateStr = document.getElementById('sheetDateInput').value || getTodayStr();
-      const header = '時刻,艇,開始,終了,活動メモ,位置X,位置Y,緯度,経度\n';
+      const dateStr = document.getElementById('sheetDateInput').value || state.currentDate;
+      const header = '時刻,艇,開始,終了,活動メモ,緯度,経度\n';
       const body = (state.historyRows || []).map(r =>
-        [r.timeStr || formatTimeSec(r.timestamp), r.boat, r.dirStart, r.dirEnd ?? '', `"${(r.memo || '').replace(/"/g, '""')}"`, r.posX ?? '', r.posY ?? '', r.lat ?? '', r.lng ?? ''].join(',')
+        [r.timeStr || formatTimeSec(r.timestamp), r.boat, r.dirStart, r.dirEnd ?? '', `"${(r.memo || '').replace(/"/g, '""')}"`, r.lat ?? '', r.lng ?? ''].join(',')
       ).join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\uFEFF' + header + body], { type: 'text/csv;charset=utf-8;' }));
       a.download = `WindLog_${dateStr}.csv`;
       a.click();
     });
+    document.getElementById('btnSyncNow').addEventListener('click', () => syncWithSheet(true));
 
-    // ========= 常時30秒自動同期タイマー＆起動 =========
+    // ========= 定期タイマー＆初期化 =========
+    // 30秒ごとの自動同期
     setInterval(() => {
+      checkDateRollover();
       if (!isGasConfigured()) return;
       state.autoSyncSec -= 1;
       document.getElementById('autoSyncCountdown').textContent = `${state.autoSyncSec}s`;
@@ -876,9 +1430,29 @@
         syncWithSheet(false);
       }
     }, 1000);
-    setInterval(renderAll, 60000);
 
+    // 1分ごとの自動GPS更新 ＆ 直近1時間表示の再評価
+    setInterval(() => {
+      checkDateRollover();
+      renderAll();
+      if (!BOATS[state.myBoat].isViewer) fetchGpsOnce(true);
+    }, 60000);
+
+    // アプリをバックグラウンドから戻したときに即GPS＆同期更新
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkDateRollover();
+        renderAll();
+        if (!BOATS[state.myBoat].isViewer) fetchGpsOnce(true);
+        syncWithSheet(false);
+      }
+    });
+
+    buildLiveCompassDial();
+    initMap();
     renderAll();
+    requestCompassStart(false);
+    if (!BOATS[state.myBoat].isViewer) fetchGpsOnce(true);
     if (isGasConfigured()) syncWithSheet(false);
   </script>
 </body>

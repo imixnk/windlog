@@ -1,0 +1,17 @@
+{
+  "name": "WindLog",
+  "short_name": "WindLog",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#E6EEF6",
+  "theme_color": "#0A1628",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

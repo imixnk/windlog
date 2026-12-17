@@ -374,6 +374,7 @@
       '閲覧専用': { color: '#64748B', stroke: '#334155', btnText: '#FFFFFF', isViewer: true }
     };
     const ACTIVE_BOATS = ['わかたか', 'とらたか', 'KID'];
+    const MARK_ROLES = ['上マーク', '下マーク', 'アウター', 'サイド', 'オフセット'];
     const ONE_HOUR_MS = 60 * 60 * 1000;
     const ODO_CENTER = [130.295, 33.597];
     const ODO_ZOOM = 12.8;
@@ -394,18 +395,18 @@
     const SEA_ZONES_GEO = {
       type: 'FeatureCollection',
       features: [
-        { type: 'Feature', properties: { name: '①', desc: '陸が近い→陸の影響を受けやすい→振れやすく、波が立ちやすい。\n【北風/南風】陸の影響を受ける。バンド。\n【西風】すごく振れる。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2792085, 33.6017609] } },
-        { type: 'Feature', properties: { name: '②', desc: '能古島が近いため、風が振れやすく、波が立ちやすい。\n【北風】能古島に近づきすぎると風が振れやすくなり、設定が難しい。\n【南風】沈したときに危ない。波が汚くなる。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2926839, 33.6017619] } },
-        { type: 'Feature', properties: { name: '③', desc: '陸に挟まれている\n→陸の影響を受けやすい。→潮が速くなりやすい。→陸に近くなりやすい。\n浅い→波が立ちやすい。\n【北風】能古島の右からの風が入りやすい。\n右の風がなくなって左の風が入ってきたときは移動が必要。\n【西風】強風の時は危ない。\n【東風】風が振れることが多く、設定が難しい。北に入ったときに伸ばしづらい。', hazard: false }, geometry: { type: 'Point', coordinates: [130.3049577, 33.6028332] } },
-        { type: 'Feature', properties: { name: '④', desc: '陸に近い。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2774919, 33.5936823] } },
-        { type: 'Feature', properties: { name: '⑤', desc: '特記事項なし', hazard: false }, geometry: { type: 'Point', coordinates: [130.2924265, 33.5932533] } },
-        { type: 'Feature', properties: { name: '⑥', desc: '特記事項なし', hazard: false }, geometry: { type: 'Point', coordinates: [130.3053011, 33.5929673] } },
-        { type: 'Feature', properties: { name: '⑦', desc: '陸に近い→波が立ちやすい。\n海面は泥か多い。→アンカーはちゃんとかかる。\n【北風】うねりが崩される。沈すると流されてしまう。\n【南風】陸の影響を受ける。フラットな海面。\n【西風/東風】陸の影響を受ける。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2786935, 33.5845837] } },
-        { type: 'Feature', properties: { name: '⑧', desc: '陸に近い→波が立ちやすい。\n【北風】沈すると流される。周りが岩場であるためレスキューしづらい。\n【南風】風がすごく振れる。ブロー差が激しい。（吹き下ろし）\n【西風/東風】陸の影響を受ける。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2922548, 33.5847267] } },
-        { type: 'Feature', properties: { name: '⑨', desc: '海底が砂地→アンカーがかかりにくい。\n浅い海面である→沈するとマストが刺さる可能性がある。\n【北風/西風】沈して流されると漂着してしまう可能性がある。\n【南風/東風】風がすごく振れる。陸での雨などにより突発的なブローが来る可能性がある。', hazard: false }, geometry: { type: 'Point', coordinates: [130.3027261, 33.5852987] } },
-        { type: 'Feature', properties: { name: '⑩', desc: 'うねりができやすい。→江ノ島などの海面に近い。\n深い海面である。\n【北風】陸の影響をほとんど受けない。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2841867, 33.6116075] } },
-        { type: 'Feature', properties: { name: '⑪', desc: '陸に挟まれている、船の引き波の影響を受けやすい。→波が立ちやすい。→西宮の海面に似やすい。\n【北風】風がなくなったら移動が必要。', hazard: false }, geometry: { type: 'Point', coordinates: [130.3193773, 33.6066038] } },
-        { type: 'Feature', properties: { name: '▲雲瀬', desc: '海底山脈あり！！\n浅すぎて船外機を削ることもあるらしい…\n沈させないのはもちろん、レスキューもここを通らないように!', hazard: true }, geometry: { type: 'Point', coordinates: [130.2851237, 33.5913018] } }
+        { type: 'Feature', properties: { icon: 'zone_1', num: '1', name: '①', desc: '陸が近い→陸の影響を受けやすい→振れやすく、波が立ちやすい。\n【北風/南風】陸の影響を受ける。バンド。\n【西風】すごく振れる。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2792085, 33.6017609] } },
+        { type: 'Feature', properties: { icon: 'zone_2', num: '2', name: '②', desc: '能古島が近いため、風が振れやすく、波が立ちやすい。\n【北風】能古島に近づきすぎると風が振れやすくなり、設定が難しい。\n【南風】沈したときに危ない。波が汚くなる。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2926839, 33.6017619] } },
+        { type: 'Feature', properties: { icon: 'zone_3', num: '3', name: '③', desc: '陸に挟まれている\n→陸の影響を受けやすい。→潮が速くなりやすい。→陸に近くなりやすい。\n浅い→波が立ちやすい。\n【北風】能古島の右からの風が入りやすい。\n右の風がなくなって左の風が入ってきたときは移動が必要。\n【西風】強風の時は危ない。\n【東風】風が振れることが多く、設定が難しい。北に入ったときに伸ばしづらい。', hazard: false }, geometry: { type: 'Point', coordinates: [130.3049577, 33.6028332] } },
+        { type: 'Feature', properties: { icon: 'zone_4', num: '4', name: '④', desc: '陸に近い。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2774919, 33.5936823] } },
+        { type: 'Feature', properties: { icon: 'zone_5', num: '5', name: '⑤', desc: '特記事項なし', hazard: false }, geometry: { type: 'Point', coordinates: [130.2924265, 33.5932533] } },
+        { type: 'Feature', properties: { icon: 'zone_6', num: '6', name: '⑥', desc: '特記事項なし', hazard: false }, geometry: { type: 'Point', coordinates: [130.3053011, 33.5929673] } },
+        { type: 'Feature', properties: { icon: 'zone_7', num: '7', name: '⑦', desc: '陸に近い→波が立ちやすい。\n海面は泥か多い。→アンカーはちゃんとかかる。\n【北風】うねりが崩される。沈すると流されてしまう。\n【南風】陸の影響を受ける。フラットな海面。\n【西風/東風】陸の影響を受ける。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2786935, 33.5845837] } },
+        { type: 'Feature', properties: { icon: 'zone_8', num: '8', name: '⑧', desc: '陸に近い→波が立ちやすい。\n【北風】沈すると流される。周りが岩場であるためレスキューしづらい。\n【南風】風がすごく振れる。ブロー差が激しい。（吹き下ろし）\n【西風/東風】陸の影響を受ける。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2922548, 33.5847267] } },
+        { type: 'Feature', properties: { icon: 'zone_9', num: '9', name: '⑨', desc: '海底が砂地→アンカーがかかりにくい。\n浅い海面である→沈するとマストが刺さる可能性がある。\n【北風/西風】沈して流されると漂着してしまう可能性がある。\n【南風/東風】風がすごく振れる。陸での雨などにより突発的なブローが来る可能性がある。', hazard: false }, geometry: { type: 'Point', coordinates: [130.3027261, 33.5852987] } },
+        { type: 'Feature', properties: { icon: 'zone_10', num: '10', name: '⑩', desc: 'うねりができやすい。→江ノ島などの海面に近い。\n深い海面である。\n【北風】陸の影響をほとんど受けない。', hazard: false }, geometry: { type: 'Point', coordinates: [130.2841867, 33.6116075] } },
+        { type: 'Feature', properties: { icon: 'zone_11', num: '11', name: '⑪', desc: '陸に挟まれている、船の引き波の影響を受けやすい。→波が立ちやすい。→西宮の海面に似やすい。\n【北風】風がなくなったら移動が必要。', hazard: false }, geometry: { type: 'Point', coordinates: [130.3193773, 33.6066038] } },
+        { type: 'Feature', properties: { icon: 'zone_kumose', num: '', name: '▲雲瀬', desc: '海底山脈あり！！\n浅すぎて船外機を削ることもあるらしい…\n沈させないのはもちろん、レスキューもここを通らないように!', hazard: true }, geometry: { type: 'Point', coordinates: [130.2851237, 33.5913018] } }
       ]
     };
 
@@ -529,7 +530,7 @@
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
     }
 
     function getRecentRecords(boatName) {
@@ -684,7 +685,6 @@
 
       if (holdState.pressing) {
         const rel = ((smoothed - holdState.baseHeading + 540) % 360) - 180;
-        // 急激な磁気スパイク（1フレーム65°以上）を除外
         if (Math.abs(rel - holdState.lastRel) < 65) {
           holdState.lastRel = rel;
           if (rel < holdState.minRel && (holdState.maxRel - rel) <= 170) holdState.minRel = rel;
@@ -829,7 +829,7 @@
       svgEl.innerHTML = html;
     }
 
-    // ========= MapLibre GL JS（小戸GeoJSON＋遠征国土地理院＋重なり回避＋海面情報） =========
+    // ========= MapLibre GL JS（小戸GeoJSON＋遠征国土地理院＋Canvas画像ラベルで日本語・丸数字完全対応） =========
     let map = null;
     let mapReady = false;
 
@@ -913,6 +913,83 @@
       return ctx.getImageData(0, 0, s, s);
     }
 
+    // 海面番号バッジ（外部フォント不要・丸枠＋数字／▲雲瀬）
+    function createZoneBadgeData(label, isHazard) {
+      const scale = 2;
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const fontFamily = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif';
+
+      if (isHazard) {
+        const w = 72, h = 28;
+        canvas.width = w * scale; canvas.height = h * scale;
+        ctx.scale(scale, scale);
+        ctx.font = `900 13px ${fontFamily}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.strokeText(label, w / 2, h / 2);
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillText(label, w / 2, h / 2);
+        return ctx.getImageData(0, 0, canvas.width, canvas.height);
+      }
+
+      const s = 34;
+      canvas.width = s * scale; canvas.height = s * scale;
+      ctx.scale(scale, scale);
+      const cx = s / 2, cy = s / 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 12.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = 'rgba(234, 88, 12, 0.85)';
+      ctx.stroke();
+
+      ctx.font = `900 12.5px ${fontFamily}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#C2410C';
+      ctx.fillText(label, cx, cy + 0.5);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    }
+
+    // 日本語ラベル画像生成（外部フォント不要）
+    function createLabelBadgeData(text) {
+      const scale = 2;
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const font = '900 11px -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.font = font;
+      const w = Math.max(28, Math.ceil(ctx.measureText(text).width + 10));
+      const h = 19;
+      canvas.width = w * scale;
+      canvas.height = h * scale;
+      ctx.scale(scale, scale);
+
+      const r = 4;
+      ctx.beginPath();
+      ctx.moveTo(r, 1); ctx.lineTo(w - r, 1); ctx.quadraticCurveTo(w - 1, 1, w - 1, r);
+      ctx.lineTo(w - 1, h - r); ctx.quadraticCurveTo(w - 1, h - 1, w - r, h - 1);
+      ctx.lineTo(r, h - 1); ctx.quadraticCurveTo(1, h - 1, 1, h - r);
+      ctx.lineTo(1, r); ctx.quadraticCurveTo(1, 1, r, 1);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(10, 22, 40, 0.55)';
+      ctx.stroke();
+
+      ctx.font = font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#0A1628';
+      ctx.fillText(text, w / 2, h / 2 + 0.5);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    }
+
     function isInsideOdo(lng, lat) {
       return lng >= ODO_BOUNDS.minLng && lng <= ODO_BOUNDS.maxLng && lat >= ODO_BOUNDS.minLat && lat <= ODO_BOUNDS.maxLat;
     }
@@ -940,7 +1017,6 @@
         pitchWithRotate: false,
         style: {
           version: 8,
-          glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
           sources: {
             gsiBlank: {
               type: 'raster',
@@ -959,27 +1035,40 @@
       });
 
       map.on('load', async () => {
-        // 矢印・船・マークのアイコン登録
+        // 矢印・船・マーク・ラベル画像の登録（外部フォント不使用）
         ACTIVE_BOATS.forEach(b => {
           const c = BOATS[b];
           map.addImage(`arrow_latest_${b}`, createArrowIconData(c.color, c.stroke, true), { pixelRatio: 2 });
           map.addImage(`arrow_past_${b}`, createArrowIconData(c.color, c.stroke, false), { pixelRatio: 2 });
           map.addImage(`boat_${b}`, createBoatIconData(c.color, false), { pixelRatio: 2 });
           map.addImage(`boat_self_${b}`, createBoatIconData(c.color, true), { pixelRatio: 2 });
+          map.addImage(`blbl_${b}`, createLabelBadgeData(b), { pixelRatio: 2 });
+          map.addImage(`blbl_self_${b}`, createLabelBadgeData(`${b}★`), { pixelRatio: 2 });
         });
         ['ピンク', '赤', '梵天'].forEach(k => {
           map.addImage(`mark_${k}`, createMarkIconData(k), { pixelRatio: 2 });
         });
+        MARK_ROLES.forEach(role => {
+          map.addImage(`mlbl_${role}`, createLabelBadgeData(role), { pixelRatio: 2 });
+        });
+        SEA_ZONES_GEO.features.forEach(f => {
+          const p = f.properties;
+          map.addImage(p.icon, createZoneBadgeData(p.hazard ? p.name : p.num, p.hazard), { pixelRatio: 2 });
+        });
 
-        // 小戸GeoJSON読み込み
+        // 小戸GeoJSON読み込み（失敗時はトースト表示）
         let odoData = { type: 'FeatureCollection', features: [] };
         try {
-          const res = await fetch('./odo.geojson');
-          if (res.ok) {
+          const res = await fetch('./odo.geojson', { cache: 'no-store' });
+          if (!res.ok) {
+            showToast(`odo.geojson ERR: HTTP ${res.status}`);
+          } else {
             odoData = await res.json();
             state.odoGeoLoaded = true;
           }
-        } catch (e) {}
+        } catch (e) {
+          showToast('odo.geojson 読込失敗');
+        }
 
         map.addSource('odo-coast', { type: 'geojson', data: odoData });
         map.addLayer({
@@ -1005,30 +1094,26 @@
           id: 'sea-lines-layer',
           type: 'line',
           source: 'sea-lines',
-          paint: { 'line-color': '#EA580C', 'line-width': 1.4, 'line-opacity': 0.38, 'line-dasharray': [4, 3] }
+          paint: { 'line-color': '#EA580C', 'line-width': 1.4, 'line-opacity': 0.42, 'line-dasharray': [4, 3] }
         });
 
-        // 海面番号・雲瀬（タップで概要、重なり回避）
+        // 海面番号・雲瀬バッジ（常に薄く表示・タップで概要）
         map.addSource('sea-zones', { type: 'geojson', data: SEA_ZONES_GEO });
         map.addLayer({
           id: 'sea-zones-layer',
           type: 'symbol',
           source: 'sea-zones',
           layout: {
-            'text-field': ['get', 'name'],
-            'text-size': ['case', ['get', 'hazard'], 13, 15],
-            'text-allow-overlap': false,
-            'text-padding': 4
+            'icon-image': ['get', 'icon'],
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true
           },
           paint: {
-            'text-color': ['case', ['get', 'hazard'], '#B91C1C', '#9A3412'],
-            'text-opacity': ['case', ['get', 'hazard'], 0.85, 0.55],
-            'text-halo-color': '#FFFFFF',
-            'text-halo-width': 1.8
+            'icon-opacity': ['case', ['get', 'hazard'], 0.92, 0.78]
           }
         });
 
-        // 風向矢印（最新・過去：矢印は常時表示＆配置領域を主張して文字を逃がす）
+        // 風向矢印（最新・過去：矢印は常時表示＆ラベルの重なり回避）
         map.addSource('wind-arrows', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
         map.addLayer({
           id: 'wind-arrows-past',
@@ -1063,7 +1148,7 @@
           paint: { 'icon-opacity': 1 }
         });
 
-        // マーク（アイコンは常時表示、文字は矢印や他ラベルを避けて自動配置）
+        // マーク（アイコン常時表示、役割ラベルは矢印や他ラベルを避けて表示）
         map.addSource('marks-src', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
         map.addLayer({
           id: 'marks-icon-layer',
@@ -1080,21 +1165,15 @@
           type: 'symbol',
           source: 'marks-src',
           layout: {
-            'text-field': ['get', 'role'],
-            'text-size': 11,
-            'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
-            'text-radial-offset': 1.2,
-            'text-allow-overlap': false,
-            'text-padding': 4
-          },
-          paint: {
-            'text-color': '#0A1628',
-            'text-halo-color': '#FFFFFF',
-            'text-halo-width': 2
+            'icon-image': ['get', 'labelIcon'],
+            'icon-anchor': 'top',
+            'icon-offset': [0, 12],
+            'icon-allow-overlap': false,
+            'icon-padding': 4
           }
         });
 
-        // 船（アイコン常時表示、艇名ラベルは自動配置で重なり回避）
+        // 船（アイコン常時表示、艇名ラベルは重なり回避）
         map.addSource('boats-src', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
         map.addLayer({
           id: 'boats-icon-layer',
@@ -1111,23 +1190,17 @@
           type: 'symbol',
           source: 'boats-src',
           layout: {
-            'text-field': ['get', 'label'],
-            'text-size': 11,
-            'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
-            'text-radial-offset': 1.15,
-            'text-allow-overlap': false,
-            'text-padding': 4
-          },
-          paint: {
-            'text-color': '#0A1628',
-            'text-halo-color': '#FFFFFF',
-            'text-halo-width': 2.2
+            'icon-image': ['get', 'labelIcon'],
+            'icon-anchor': 'top',
+            'icon-offset': [0, 13],
+            'icon-allow-overlap': false,
+            'icon-padding': 4
           }
         });
 
-        // 統一クリック判定（優先順位：マーク → 船 → 海面番号）
+        // クリック判定（優先順位：マーク → 船 → 海面番号）
         map.on('click', (e) => {
-          const bbox = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
+          const bbox = [[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]];
 
           const markHits = map.queryRenderedFeatures(bbox, { layers: ['marks-icon-layer', 'marks-label-layer'] });
           if (markHits.length > 0) {
@@ -1196,7 +1269,7 @@
         .map(mk => ({
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [mk.lng, mk.lat] },
-          properties: { id: mk.id, role: mk.role, icon: `mark_${mk.kind}` }
+          properties: { id: mk.id, role: mk.role, icon: `mark_${mk.kind}`, labelIcon: `mlbl_${mk.role}` }
         }));
       map.getSource('marks-src').setData({ type: 'FeatureCollection', features: markFeatures });
 
@@ -1211,8 +1284,8 @@
           geometry: { type: 'Point', coordinates: [pos.lng, pos.lat] },
           properties: {
             boat: boat,
-            label: isMine ? `${boat}★` : boat,
-            icon: isMine ? `boat_self_${boat}` : `boat_${boat}`
+            icon: isMine ? `boat_self_${boat}` : `boat_${boat}`,
+            labelIcon: isMine ? `blbl_self_${boat}` : `blbl_${boat}`
           }
         });
       });
@@ -1241,7 +1314,7 @@
     document.getElementById('btnPlaceMarkHere').addEventListener('click', openPlaceMarkModal);
     document.getElementById('btnCloseZoneDetail').addEventListener('click', () => document.getElementById('zoneDetailModal').classList.add('hidden'));
 
-    // ========= GPS リアルタイム追従（watchPosition）＆ 1分ごと自動送信 =========
+    // ========= GPS リアルタイム追従（watchPosition） =========
     let gpsWatchId = null;
     function stopGpsWatch() {
       if (gpsWatchId !== null && navigator.geolocation) {
